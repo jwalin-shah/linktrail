@@ -148,6 +148,9 @@ textarea { min-height: 55px; resize: vertical; }
 .banner.error { background: var(--danger-faint); }
 .banner.import-results { display: block; max-height: 25vh; overflow: auto; overflow-wrap: anywhere; }
 .review-sources { overflow-wrap: anywhere; }
+.inline-review { align-self: flex-start; flex: none; width: min(100%, 620px); max-height: 45vh; overflow: auto; overflow-wrap: anywhere; padding: 12px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; margin: 0 0 8px; }
+.inline-review p { margin: 6px 0; }
+.inline-review .button-row { position: sticky; bottom: -12px; padding: 8px 0; background: var(--surface); }
 .brief { overflow-wrap: anywhere; }
 .brief summary { cursor: pointer; font-weight: 700; margin-bottom: 8px; }
 .brief-text { white-space: pre-wrap; }

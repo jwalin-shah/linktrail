@@ -2,19 +2,20 @@ import { readFile } from "node:fs/promises";
 import { McpServer, ResourceTemplate, type CallToolResult, type ToolAnnotations } from "@modelcontextprotocol/server";
 import { OpenAIExtensions, type OpenAIUiToolMetadata } from "@openai/mcp-extensions/server";
 import { z } from "zod";
-import { id, text, sourceRef, workspaceRef, sourceSchema, workspaceSchema, readingInput, readingSchema, previewChangesSchema, previewInput, writeOperation, passageSchema, relationshipSchema, entrySchema, sourceLinkSchema, searchMatchSchema, importResultSchema, ResearchError } from "./contracts.js";
+import { id, text, sourceRef, workspaceRef, sourceSchema, workspaceSchema, readingInput, readingSchema, previewInput, writePreviewSchema, passageSchema, relationshipSchema, entrySchema, sourceLinkSchema, searchMatchSchema, importResultSchema, sourceShortlist, ResearchError } from "./contracts.js";
 import { Store, summarize } from "./store.js";
 import { RetrievalError } from "./retrieval.js";
 import { ASSET_CHUNK, PDF_BYTES } from "./paper-assets.js";
 import { connectionInput, connectionOutput, connections } from "./connections.js";
 
-export const APP_URI = "ui://linktrail/research-v2";
+export const APP_URI = "ui://linktrail/research-v3";
 const uiMime = "text/html;profile=mcp-app";
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
 const stateSchema = z.object({
   workspace: workspaceSchema.nullable(),
   workspaces: z.array(workspaceSchema), sources: z.array(sourceSchema),
   relationships: z.array(relationshipSchema), entries: z.array(entrySchema), reading: readingSchema.nullable(),
+  autoImport: z.boolean(),
 });
 
 function result(data: Record<string, unknown>, meta?: Record<string, unknown>): CallToolResult {
@@ -22,7 +23,9 @@ function result(data: Record<string, unknown>, meta?: Record<string, unknown>): 
 }
 
 export function makeServer(store: Store, owner: string) {
-  const server = new McpServer({ name: "LinkTrail", version: "0.1.0" });
+  const server = new McpServer({ name: "LinkTrail", version: "0.1.0" }, {
+    instructions: "Open the LinkTrail view that matches the request: brief for continuity, interview for practice, studio for simulations, reviews for approvals, or sourceId to read a source. Verify the workspace before saving. For requested public links, use automatic import only if the workspace has autoImport on; otherwise issue one ranked shortlist preview and wait. Report actual saved results separately from previews.",
+  });
   const extension = new OpenAIExtensions(server);
   const uiMeta = {
     entrypoints: [{ type: "thread" }, { type: "global" }],
@@ -66,8 +69,8 @@ export function makeServer(store: Store, owner: string) {
     z.object({}), z.object({ workspaces: z.array(workspaceSchema) }), () => result({ workspaces: store.list(owner) }));
   tool("research_get_workspace", { title: "Read research workspace", description: "Use this when looking up a workspace's sources, saved evidence, questions, and reading position." },
     workspaceRef, stateSchema, ({ workspaceId }) => result(store.snapshot(owner, workspaceId)));
-  const workspaceView = z.enum(["interview", "brief"]);
-  tool("research_open_workspace", { title: "Open LinkTrail", description: "Open the interactive reader, or set view to interview for Interview Prep or brief for saved conversation briefs. Pass an existing workspace ID if known. Set sourceId to open a saved source in the reader.",
+  const workspaceView = z.enum(["interview", "brief", "reviews", "studio"]);
+  tool("research_open_workspace", { title: "Open LinkTrail", description: "Open the reader for a saved sourceId, view interview for practice, brief for synthesis, reviews for pending changes, or studio for a synthetic experiment. Pass an existing workspace ID if known. These views do not require an open paper.",
     meta: { ui: { resourceUri: APP_URI }, "openai/ui": uiMeta, "openai/outputTemplate": APP_URI } },
     z.object({ workspaceId: id.optional(), sourceId: id.optional(), view: workspaceView.optional() }),
     stateSchema.extend({ openSourceId: id.optional(), openView: workspaceView.optional() }),
@@ -123,11 +126,32 @@ export function makeServer(store: Store, owner: string) {
   tool("research_resume_reading", { title: "Resume reading", description: "Use this to retrieve a workspace's opt-in reading position." },
     workspaceRef, z.object({ reading: readingSchema.nullable() }),
     ({ workspaceId }) => result({ reading: store.reading(owner, workspaceId) }));
-  tool("research_preview_write", { title: "Preview a research change", description: "Preview a change for user confirmation. Use save_conversation_brief to save a concise synthesis of a conversation the user has shared, with title, text, optional nextQuestion, and exact evidence anchors when available. Distinguish source claims, hypotheses and open questions. Use conversationUrl only when provided. For discovery, use import_sources with up to five public URLs and reasons in one review, with workspaceId or a new title. Do not claim anything is saved until confirmed and verified.",
+  tool("research_preview_write", { title: "Preview a research change", description: "Preview one change for user confirmation. For discovered links, use one import_sources review with up to five ranked public URLs and reasons when automatic public imports are off or creating a workspace. Present remaining links as candidates and wait before staging another batch. Use save_conversation_brief for a synthesis with title, text, optional nextQuestion, and exact evidence anchors. Distinguish claims from hypotheses. A preview is not a save.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     meta: { ui: { resourceUri: APP_URI }, "openai/outputTemplate": APP_URI } },
-    previewInput, z.object({ token: id, operation: writeOperation, summary: z.string(), changes: previewChangesSchema, expiresAt: z.string() }),
+    previewInput, writePreviewSchema,
     (args) => result(store.preview(owner, args)));
+  tool("research_import_public_sources", {
+    title: "Add public sources to a workspace",
+    description: "Use when the user asks to save discovered public links and research_get_workspace reports autoImport=true. Adds at most five ranked sources to that existing workspace without a LinkTrail review. Reports saved, link-only, already saved, or failed. When autoImport is false or denied, prepare one import_sources preview instead.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true, idempotentHint: true },
+  }, workspaceRef.extend({ sources: sourceShortlist }), z.object({ workspaceId: id, imports: z.array(importResultSchema) }),
+  async ({ workspaceId, sources }) => result(await store.importPublicSources(owner, workspaceId, sources)));
+  tool("research_set_public_import_policy", {
+    title: "Control automatic public imports", description: "Turn automatic public-link additions on or off from the workspace settings.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: true },
+    meta: { ui: { visibility: ["app"] } },
+  }, workspaceRef.extend({ enabled: z.boolean() }), z.object({ autoImport: z.boolean() }),
+  ({ workspaceId, enabled }) => result(store.setPublicImportPolicy(owner, workspaceId, enabled)));
+  tool("research_get_workspace_version", { title: "Check workspace version", description: "Detect when saved workspace data changes.", meta: { ui: { visibility: ["app"] } } },
+    workspaceRef, z.object({ version: z.number().int() }), ({ workspaceId }) => result({ version: store.workspace(owner, workspaceId).version }));
+  tool("research_list_write_previews", { title: "Read pending reviews", description: "List this user's unexpired, uncommitted changes in the LinkTrail app.",
+    meta: { ui: { visibility: ["app"] } } },
+    z.object({ offset: z.number().int().min(0).max(100).default(0) }), z.object({ reviews: z.array(writePreviewSchema.extend({ stale: z.boolean() })), total: z.number().int() }),
+    ({ offset }) => result(store.listPreviews(owner, offset)));
+  tool("research_refresh_write_preview", { title: "Review an outdated change again", description: "Create a fresh approval preview for a stale change. Never saves the change.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }, meta: { ui: { visibility: ["app"] } } },
+    z.object({ token: id }), writePreviewSchema, ({ token }) => result(store.refreshPreview(owner, token)));
   tool("research_commit_write", { title: "Apply approved research change", description: "Apply a preview after the user confirms in the reader. Rechecks access and version.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true, idempotentHint: true }, meta: { ui: { visibility: ["app"] } } },
     z.object({ token: id }), z.object({ workspaceId: id, sourceId: id.optional(), version: id.optional(), entryId: id.optional(), imports: z.array(importResultSchema).optional() }),

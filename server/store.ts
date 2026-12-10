@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { payloads, ResearchError, type importResultSchema, type Operation, type PreviewInput, type Reading, type ReadingInput, workspaceSchema } from "./contracts.js";
+import { payloads, ResearchError, type importResultSchema, type Operation, type PreviewInput, type Reading, type ReadingInput, sourceShortlist, workspaceSchema } from "./contracts.js";
 import { retrieveSource, RetrievalError, type RetrievedSource } from "./retrieval.js";
 
 type Workspace = z.infer<typeof workspaceSchema>;
@@ -10,10 +10,21 @@ type Anchor = { workspaceId: string; sourceId: string; version: string; sectionI
 type Receipt = { workspaceId: string; sourceId?: string; version?: string; entryId?: string; imports?: z.infer<typeof importResultSchema>[] };
 type Pending = { workspaceId: string | null; expected: number | null; operation: Operation; payload: string; receipt: string | null; expires: number };
 type Origin = { sourceId: string; version: string; linkId: string; url: string; type: string; context: string; sectionId: string; depth: number };
+type Shortlist = z.infer<typeof sourceShortlist>;
+type FetchedSource = { url: string; source?: RetrievedSource; message?: string };
 
 const now = () => new Date().toISOString();
 const parse = <T>(value: unknown) => JSON.parse(String(value)) as T;
 const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
+function uniqueSources(sources: Shortlist) {
+  const unique = new Map<string, Shortlist[number]>();
+  for (const item of sources) {
+    const url = new URL(item.url);
+    url.hash = "";
+    if (!unique.has(url.href)) unique.set(url.href, { ...item, url: url.href });
+  }
+  return [...unique.values()];
+}
 export function summarize({ id, workspaceId, title, canonicalUrl, type, status, version }: Source) {
   return { id, workspaceId, title, canonicalUrl, type, status, version };
 }
@@ -59,6 +70,9 @@ export class Store {
         workspaceId TEXT NOT NULL REFERENCES reading(workspaceId) ON DELETE CASCADE,
         eventId TEXT NOT NULL, PRIMARY KEY(workspaceId, eventId)
       );
+      CREATE TABLE IF NOT EXISTS publicImportPolicy (
+        workspaceId TEXT PRIMARY KEY REFERENCES workspace(id), authorization TEXT NOT NULL
+      );
       CREATE VIRTUAL TABLE IF NOT EXISTS passages USING fts5(workspaceId UNINDEXED, sourceId UNINDEXED, version UNINDEXED, sectionId UNINDEXED, heading, body);
     `);
   }
@@ -74,7 +88,7 @@ export class Store {
   snapshot(owner: string, workspaceId?: string) {
     const workspaces = this.list(owner);
     const workspace = workspaceId ? this.workspace(owner, workspaceId) : workspaces[0] ?? null;
-    if (!workspace) return { workspace, workspaces, sources: [], relationships: [], entries: [], reading: null };
+    if (!workspace) return { workspace, workspaces, sources: [], relationships: [], entries: [], reading: null, autoImport: false };
     return {
       workspace, workspaces,
       sources: this.db.prepare("SELECT r.data FROM source s JOIN revision r ON r.sourceId=s.id AND r.version=s.version WHERE s.workspaceId=? ORDER BY s.rowid").all(workspace.id)
@@ -82,7 +96,35 @@ export class Store {
       relationships: this.db.prepare("SELECT sourceId,version,linkId,targetId,url,type,context,sectionId FROM relationship WHERE workspaceId=? ORDER BY rowid").all(workspace.id),
       entries: this.db.prepare("SELECT data FROM entry WHERE workspaceId=? ORDER BY rowid DESC LIMIT 100").all(workspace.id).map((row) => parse<Record<string, unknown>>(row.data)),
       reading: this.reading(owner, workspace.id),
+      autoImport: Boolean(this.importAuthorization(workspace.id)),
     };
+  }
+  private importAuthorization(workspaceId: string) {
+    return this.db.prepare("SELECT authorization FROM publicImportPolicy WHERE workspaceId=?").get(workspaceId)?.authorization;
+  }
+  setPublicImportPolicy(owner: string, workspaceId: string, enabled: boolean) {
+    this.workspace(owner, workspaceId);
+    if (enabled) {
+      this.db.prepare("INSERT OR IGNORE INTO publicImportPolicy VALUES(?,?)").run(workspaceId, randomUUID());
+    } else this.db.prepare("DELETE FROM publicImportPolicy WHERE workspaceId=?").run(workspaceId);
+    return { autoImport: enabled };
+  }
+  async importPublicSources(owner: string, workspaceId: string, sources: Shortlist) {
+    this.workspace(owner, workspaceId);
+    const authorization = this.importAuthorization(workspaceId);
+    if (!authorization) throw new ResearchError("IMPORT_REVIEW_REQUIRED", "Automatic public imports are off. Prepare one source review instead.");
+    const fetched = await this.fetchShortlist(uniqueSources(sourceShortlist.parse(sources)));
+    return this.atomic(() => {
+      this.workspace(owner, workspaceId);
+      if (this.importAuthorization(workspaceId) !== authorization) {
+        throw new ResearchError("IMPORT_REVIEW_REQUIRED", "Automatic import permission changed. Review the source shortlist before saving.");
+      }
+      const imports = this.saveShortlist(workspaceId, fetched, true);
+      if (imports.some(({ status }) => status === "saved" || status === "external")) {
+        this.db.prepare("UPDATE workspace SET version=version+1,updatedAt=? WHERE id=?").run(now(), workspaceId);
+      }
+      return { workspaceId, imports };
+    });
   }
   source(owner: string, workspaceId: string, sourceId: string, version?: string): Source {
     this.workspace(owner, workspaceId);
@@ -143,22 +185,17 @@ export class Store {
     return { sourceId: source.id, version: source.version, linkId: link.id, url: link.url, type: link.type, context: link.context, sectionId: link.sectionId, depth: Number(row.depth) + 1 };
   }
   preview(owner: string, input: PreviewInput) {
+    return this.makePreview(owner, input);
+  }
+  private makePreview(owner: string, input: PreviewInput, replaces?: string) {
     const { operation } = input;
     const payload = payloads[operation].parse(input.payload);
     const batch = operation === "import_sources" ? payloads.import_sources.parse(payload) : undefined;
     if (batch && (input.workspaceId ? batch.title !== undefined || batch.objective !== undefined : !batch.title)) {
       throw new ResearchError("INVALID_ARGUMENT", "Choose an existing workspace or provide a title for a new one.");
     }
-    if (batch) {
-      const unique = new Map<string, typeof batch.sources[number]>();
-      for (const item of batch.sources) {
-        const url = new URL(item.url);
-        url.hash = "";
-        if (!unique.has(url.href)) unique.set(url.href, { ...item, url: url.href });
-      }
-      batch.sources = [...unique.values()];
-    }
-    const changes = batch ?? payload;
+    if (batch) batch.sources = uniqueSources(batch.sources);
+    let changes = batch ?? payload;
     const workspace = operation === "create_workspace" || (batch && !input.workspaceId) ? null : this.workspace(owner, input.workspaceId ?? "");
     const token = randomUUID();
     const expires = Date.now() + 15 * 60_000;
@@ -168,10 +205,20 @@ export class Store {
       case "create_workspace": summary = `Create “${payloads.create_workspace.parse(payload).title}”`; break;
       case "import_source": summary = `Retrieve and save ${payloads.import_source.parse(payload).url}${where}`; break;
       case "import_sources": summary = `Review ${batch!.sources.length} source(s) ${workspace ? where.trim() : `and create “${batch!.title}”`}`; break;
-      case "follow_link": summary = `Open and record ${this.origin(owner, workspace!.id, payloads.follow_link.parse(payload)).url}${where}`; break;
+      case "follow_link": {
+        const url = this.origin(owner, workspace!.id, payloads.follow_link.parse(payload)).url;
+        summary = `Open and record ${url}${where}`;
+        changes = { ...payload, url };
+        break;
+      }
       default: summary = `Save ${operation.replace("save_", "").replaceAll("_", " ")}${where}`;
     }
     this.atomic(() => {
+      if (replaces) {
+        const removed = this.db.prepare("DELETE FROM pending WHERE token=? AND owner=? AND receipt IS NULL AND expires>=?")
+          .run(replaces, owner, Date.now());
+        if (!removed.changes) throw new ResearchError("PREVIEW_EXPIRED", "This preview is unavailable or expired.");
+      }
       this.db.prepare("DELETE FROM pending WHERE expires < ? AND receipt IS NULL").run(Date.now());
       if (Number(this.db.prepare("SELECT count(*) AS n FROM pending WHERE owner=? AND receipt IS NULL").get(owner)?.n) >= 100) {
         throw new ResearchError("PENDING_LIMIT", "There are too many pending changes. Wait for older previews to expire.");
@@ -179,7 +226,35 @@ export class Store {
       this.db.prepare("INSERT INTO pending(token,owner,workspaceId,expected,operation,payload,expires) VALUES(?,?,?,?,?,?,?)")
         .run(token, owner, workspace?.id ?? null, workspace?.version ?? null, operation, JSON.stringify(changes), expires);
     });
-    return { token, operation, summary, changes, expiresAt: new Date(expires).toISOString() };
+    return { token, operation, summary, changes, expiresAt: new Date(expires).toISOString(),
+      ...(workspace ? { workspaceId: workspace.id, workspaceTitle: workspace.title } : {}) };
+  }
+  listPreviews(owner: string, offset: number) {
+    const filter = `FROM pending p LEFT JOIN workspace w ON w.id=p.workspaceId AND w.owner=p.owner
+      WHERE p.owner=? AND p.receipt IS NULL AND p.expires>=? AND (p.workspaceId IS NULL OR w.id IS NOT NULL)`;
+    const timestamp = Date.now();
+    const rows = this.db.prepare(`SELECT p.*, w.title AS workspaceTitle, w.version AS currentVersion
+      ${filter} ORDER BY p.rowid DESC LIMIT 20 OFFSET ?`).all(owner, timestamp, offset) as (Pending & {
+        token: string; workspaceTitle: string | null; currentVersion: number | null;
+      })[];
+    const reviews = rows.map((row) => ({
+      token: row.token, operation: row.operation, summary: row.operation.replaceAll("_", " "),
+      changes: parse<PreviewInput["payload"]>(row.payload), expiresAt: new Date(row.expires).toISOString(),
+      ...(row.workspaceId ? { workspaceId: row.workspaceId, workspaceTitle: row.workspaceTitle! } : {}),
+      stale: Boolean(row.workspaceId && row.expected !== row.currentVersion),
+    }));
+    return { reviews, total: Number(this.db.prepare(`SELECT count(*) AS n ${filter}`).get(owner, timestamp)?.n) };
+  }
+  refreshPreview(owner: string, token: string) {
+    const item = this.db.prepare("SELECT workspaceId,expected,operation,payload,receipt,expires FROM pending WHERE token=? AND owner=?")
+      .get(token, owner) as Pending | undefined;
+    if (!item?.workspaceId || item.receipt || item.expires < Date.now()) throw new ResearchError("PREVIEW_EXPIRED", "This preview is unavailable or expired.");
+    if (this.workspace(owner, item.workspaceId).version === item.expected) {
+      throw new ResearchError("INVALID_ARGUMENT", "This review is current. Reopen it to continue.");
+    }
+    return this.makePreview(owner, {
+      workspaceId: item.workspaceId, operation: item.operation, payload: parse<PreviewInput["payload"]>(item.payload),
+    }, token);
   }
   private createWorkspace(owner: string, title: string, objective: string) {
     const id = randomUUID();
@@ -215,13 +290,7 @@ export class Store {
     const body: unknown = JSON.parse(item.payload);
     const workspaceId = item.workspaceId ?? "";
     const batch = item.operation === "import_sources" ? payloads.import_sources.parse(body) : undefined;
-    const fetched = batch && await Promise.all(batch.sources.map(async ({ url }) => {
-      try { return { url, source: await this.retrieve(url) }; }
-      catch (error) {
-        if (!(error instanceof RetrievalError)) throw error;
-        return { url, message: error.message };
-      }
-    }));
+    const fetched = batch && await this.fetchShortlist(batch.sources);
     const origin = item.operation === "follow_link" ? this.origin(owner, workspaceId, payloads.follow_link.parse(body)) : undefined;
     const url = item.operation === "import_source" ? payloads.import_source.parse(body).url : origin?.url;
     const known = origin && this.db.prepare(`SELECT s.id, s.version FROM relationship e JOIN source s ON s.id=e.targetId
@@ -236,20 +305,7 @@ export class Store {
         result = { workspaceId: this.createWorkspace(owner, title, objective) };
       } else if (batch && fetched) {
         const target = workspaceId || this.createWorkspace(owner, batch.title!, batch.objective ?? "");
-        const saved = new Map<string, Source>();
-        const imports = fetched.map(({ url, source, message }): NonNullable<Receipt["imports"]>[number] => {
-          if (!source) return { url, status: "failed", message: message ?? "This source could not be retrieved." };
-          try {
-            const record = saved.get(source.canonicalUrl) ?? this.saveSource(target, source);
-            saved.set(source.canonicalUrl, record);
-            return { url, status: record.status === "external" ? "external" : "saved", sourceId: record.id,
-              ...(record.message ? { message: record.message } : {}) };
-          } catch (error) {
-            if (!(error instanceof ResearchError) || error.code !== "SOURCE_LIMIT") throw error;
-            return { url, status: "failed", message: error.message };
-          }
-        });
-        result = { workspaceId: target, imports };
+        result = { workspaceId: target, imports: this.saveShortlist(target, fetched) };
       } else if (known) {
         result = { workspaceId, sourceId: String(known.id), version: String(known.version) };
       } else if (downloaded) {
@@ -261,6 +317,34 @@ export class Store {
       if (workspaceId && !known) this.db.prepare("UPDATE workspace SET version=version+1,updatedAt=? WHERE id=?").run(now(), workspaceId);
       this.db.prepare("UPDATE pending SET receipt=? WHERE token=?").run(JSON.stringify(result), token);
       return result;
+    });
+  }
+  private fetchShortlist(sources: Shortlist): Promise<FetchedSource[]> {
+    return Promise.all(sources.map(async ({ url }) => {
+      try { return { url, source: await this.retrieve(url) }; }
+      catch (error) {
+        if (!(error instanceof RetrievalError)) throw error;
+        return { url, message: error.message };
+      }
+    }));
+  }
+  private saveShortlist(workspaceId: string, fetched: FetchedSource[], addOnly = false): NonNullable<Receipt["imports"]> {
+    const saved = new Map<string, Source>();
+    return fetched.map(({ url, source, message }) => {
+      if (!source) return { url, status: "failed", message: message ?? "This source could not be retrieved." };
+      if (addOnly) {
+        const existing = this.db.prepare("SELECT id FROM source WHERE workspaceId=? AND canonicalUrl=?").get(workspaceId, source.canonicalUrl);
+        if (existing) return { url, status: "already_saved", sourceId: String(existing.id) };
+      }
+      try {
+        const record = saved.get(source.canonicalUrl) ?? this.saveSource(workspaceId, source);
+        saved.set(source.canonicalUrl, record);
+        return { url, status: record.status === "external" ? "external" : "saved", sourceId: record.id,
+          ...(record.message ? { message: record.message } : {}) };
+      } catch (error) {
+        if (!(error instanceof ResearchError) || error.code !== "SOURCE_LIMIT") throw error;
+        return { url, status: "failed", message: error.message };
+      }
     });
   }
   private saveSource(workspaceId: string, downloaded: RetrievedSource, origin?: Origin): Source {

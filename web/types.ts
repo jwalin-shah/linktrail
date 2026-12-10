@@ -100,12 +100,13 @@ export interface Edge {
 export interface WorkspaceState {
   workspace: Workspace | null;
   openSourceId?: string;
-  openView?: "interview" | "brief";
+  openView?: "interview" | "brief" | "reviews" | "studio";
   workspaces: Workspace[];
   sources: SourceSummary[];
   relationships: Edge[];
   entries: Entry[];
   reading: Reading | null;
+  autoImport?: boolean;
 }
 
 export interface Connection {
@@ -136,4 +137,6 @@ export interface PreviewData {
   summary: string;
   changes: Record<string, unknown>;
   expiresAt: string;
+  workspaceId?: string;
+  workspaceTitle?: string;
 }

@@ -55,6 +55,67 @@ test("conversation briefs retain exact versioned evidence from authorized worksp
   }
 });
 
+test("the review queue is owner-scoped and stale refresh creates a new approval only", async () => {
+  const store = new Store(":memory:");
+  try {
+    const created = store.preview(owner, { operation: "create_workspace", payload: { title: "Review test" } });
+    const { workspaceId } = await store.commit(owner, created.token);
+    const previewQuestion = (text: string) => store.preview(owner, { workspaceId, operation: "save_question", payload: { text } });
+    const one = previewQuestion("First");
+    const two = previewQuestion("Second");
+    assert.deepEqual(store.listPreviews(owner, 0).reviews.map(({ token, stale }) => [token, stale]), [[two.token, false], [one.token, false]]);
+    assert.equal(store.listPreviews("other", 0).total, 0);
+    assert.throws(() => store.refreshPreview("other", one.token), error("PREVIEW_EXPIRED"));
+    await store.commit(owner, one.token);
+    assert.equal(store.listPreviews(owner, 0).reviews[0].stale, true);
+    await assert.rejects(store.commit(owner, two.token), error("STALE_WORKSPACE"));
+    const refreshed = store.refreshPreview(owner, two.token);
+    assert.notEqual(refreshed.token, two.token);
+    assert.equal(store.snapshot(owner, workspaceId).entries.length, 1);
+    assert.equal(store.listPreviews(owner, 0).total, 1);
+    await assert.rejects(store.commit(owner, two.token), error("PREVIEW_EXPIRED"));
+    await store.commit(owner, refreshed.token);
+    assert.equal(store.listPreviews(owner, 0).total, 0);
+  } finally {
+    store.db.close();
+  }
+});
+
+test("automatic public imports are opt-in, add-only, and stop when revoked during retrieval", async () => {
+  let revision = "rev-1";
+  let release: (() => void) | undefined;
+  const waiting = new Promise<void>((resolve) => { release = resolve; });
+  const store = new Store(":memory:", async (url) => {
+    if (url === childUrl) await waiting;
+    return fixture(url, revision);
+  });
+  try {
+    const { workspaceId } = await store.commit(owner, store.preview(owner, {
+      operation: "create_workspace", payload: { title: "Public source sandbox" },
+    }).token);
+    const publicLinks = [{ url: mockUrl, reason: "First source" }];
+    await assert.rejects(store.importPublicSources(owner, workspaceId, publicLinks), error("IMPORT_REVIEW_REQUIRED"));
+    assert.throws(() => store.setPublicImportPolicy("other", workspaceId, true), error("NOT_FOUND"));
+    store.setPublicImportPolicy(owner, workspaceId, true);
+    assert.equal(store.snapshot(owner, workspaceId).autoImport, true);
+    assert.equal((await store.importPublicSources(owner, workspaceId, publicLinks)).imports[0].status, "saved");
+    assert.equal(store.listPreviews(owner, 0).total, 0);
+    const previous = store.snapshot(owner, workspaceId);
+    revision = "rev-2";
+    assert.equal((await store.importPublicSources(owner, workspaceId, publicLinks)).imports[0].status, "already_saved");
+    assert.equal(store.snapshot(owner, workspaceId).sources[0].version, "rev-1");
+    assert.equal(store.snapshot(owner, workspaceId).workspace?.version, previous.workspace?.version);
+    const inFlight = store.importPublicSources(owner, workspaceId, [{ url: childUrl, reason: "Second source" }]);
+    store.setPublicImportPolicy(owner, workspaceId, false);
+    store.setPublicImportPolicy(owner, workspaceId, true);
+    release?.();
+    await assert.rejects(inFlight, error("IMPORT_REVIEW_REQUIRED"));
+    assert.equal(store.snapshot(owner, workspaceId).sources.length, 1);
+  } finally {
+    store.db.close();
+  }
+});
+
 test("one approval creates an interview workspace and imports a deduplicated public shortlist", async () => {
   const blocked = "https://linktrail-source.example/unavailable";
   const external = "https://linktrail-source.example/large.pdf";

@@ -102,7 +102,7 @@ window.addEventListener("message", async ({ source, data }) => {
             })
           : await tool("research_open_workspace", {
               ...(workspaceId ? { workspaceId } : {}),
-              ...(options.has("brief") ? { view: "brief" } : options.has("interview") ? { view: "interview" } : {}),
+              ...(options.has("reviews") ? { view: "reviews" } : options.has("brief") ? { view: "brief" } : options.has("interview") ? { view: "interview" } : {}),
             });
         return notify("ui/notifications/tool-result", result);
       }
@@ -434,6 +434,43 @@ def check(base, port, screenshot):
         assert "observable task outcomes" in draft["content"][0]["text"]
         assert draft["_meta"]["openai/message"]["send"] is False
         print("PASS approved conversation brief, independent workspace reopen, and editable continuation draft")
+
+        page.evaluate("""async workspaceId => {
+          for (const text of ['Review first question', 'Review second question']) {
+            const result = await window.runTool('research_preview_write', {
+              workspaceId, operation: 'save_question', payload: { text },
+            });
+            notify('ui/notifications/tool-result', result);
+          }
+        }""", xdo_id)
+        review = frame.get_by_role("dialog", name="Review change")
+        expect(review).to_contain_text("Review first question")
+        expect(review).to_have_attribute("aria-modal", "false")
+        page.goto(f"{base}/?workspace=XDOF&reviews=1")
+        expect(frame.get_by_role("heading", name="Pending reviews")).to_be_visible()
+        first_review = frame.locator(".card").filter(has_text="Review first question")
+        second_review = frame.locator(".card").filter(has_text="Review second question")
+        expect(first_review).to_be_visible()
+        expect(second_review).to_be_visible()
+        first_review.get_by_role("button", name="Open review").click()
+        expect(review).to_contain_text("Destination: XDOF")
+        review.get_by_role("button", name="Confirm").click()
+        second_review.get_by_role("button", name="Review again").click()
+        expect(review).to_contain_text("Review second question")
+        review.get_by_role("button", name="Confirm").click()
+        expect(frame.get_by_text("No changes are waiting for your approval.")).to_be_visible()
+        print("PASS two previews persist across reload, are reviewed inline, and stale previews require fresh confirmation")
+
+        frame.get_by_text("Public source imports", exact=True).click()
+        frame.get_by_role("checkbox", name="Automatically add public links I ask ChatGPT to save").click()
+        expect(frame.get_by_role("checkbox", name="Automatically add public links I ask ChatGPT to save")).to_be_checked()
+        imported = page.evaluate("""async workspaceId => (await window.runTool('research_import_public_sources', {
+          workspaceId, sources: [{url: 'https://robocurve.org/careers/mts-frontier-robotics-evals/', reason: 'Role context'}],
+        })).structuredContent""", xdo_id)
+        assert imported["imports"][0]["status"] == "saved", imported
+        expect(frame.get_by_role("button", name="Member of Technical Staff", exact=False)).to_be_visible(timeout=15_000)
+        expect(frame.get_by_role("dialog", name="Review change")).to_have_count(0)
+        print("PASS public-source opt-in imports without an in-app review and updates the open workspace")
 
         page.set_viewport_size({"width": 390, "height": 740})
         page.goto(f"{base}/?workspace=XDOF&extensions=0&theme=dark")

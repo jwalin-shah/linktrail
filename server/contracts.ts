@@ -14,11 +14,12 @@ const listedSource = z.object({
   url: z.url({ protocol: /^https?$/ }).max(2048),
   reason: z.string().trim().min(1).max(300),
 });
+export const sourceShortlist = z.array(listedSource).min(1).max(5);
 export const payloads = {
   create_workspace: z.object({ title: z.string().trim().min(1).max(100), objective: z.string().trim().max(3000).default("") }),
   import_source: z.object({ url: z.url({ protocol: /^https?$/ }).max(2048) }),
   import_sources: z.object({
-    sources: z.array(listedSource).min(1).max(5),
+    sources: sourceShortlist,
     title: z.string().trim().min(1).max(100).optional(),
     objective: z.string().trim().max(3000).optional(),
   }),
@@ -54,8 +55,12 @@ export const previewInput = z.object({
   payload: previewChangesSchema,
 });
 export type PreviewInput = z.infer<typeof previewInput>;
+export const writePreviewSchema = z.object({
+  token: id, operation: writeOperation, summary: z.string(), changes: previewChangesSchema, expiresAt: z.string(),
+  workspaceId: id.optional(), workspaceTitle: z.string().optional(),
+});
 export const importResultSchema = z.object({
-  url: z.string(), status: z.enum(["saved", "external", "failed"]),
+  url: z.string(), status: z.enum(["saved", "external", "already_saved", "failed"]),
   sourceId: id.optional(), message: z.string().optional(),
 });
 export const readingInput = workspaceRef.extend({

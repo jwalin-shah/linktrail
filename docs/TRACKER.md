@@ -12,6 +12,8 @@ Longer-term product direction and proposed acceptance tests: [Knowledge architec
 
 The in-panel practice flow uses a question template selected from saved source text or the current passage. It displays the evidence, offers a self-check, and can save the answer with versioned provenance. Model feedback remains a separate ChatGPT action. Refresh the native plugin after the reader resource URI change.
 
+Pending writes now have a recoverable Reviews view and an inline review card. The workspace can opt in to automatic additions of requested public links only; writes such as briefs retain review. Refresh the plugin to discover the new tool descriptors and reader resource.
+
 [First use and reference patterns](first-use-and-reference-patterns.md) gives the teaching-and-reopen workflow and concrete checks drawn from the public Bits & Bolts and MCP Apps examples.
 
 - [x] Public-source browser rehearsal displayed the original block-stacking images in the pinned eight-page arXiv robotics PDF. Approved a brief anchored to Ember-0 and RoboHarm, reopened it, drafted a follow-up and verified versioned evidence navigation. Native recording remains pending.

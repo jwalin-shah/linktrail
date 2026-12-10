@@ -8,17 +8,19 @@ import { Studio } from "./studio.js";
 import type { Connection, Entry, Evidence, Passage, PreviewData, Reading, Section, Source, SourceFigure, SourceLink, WorkspaceState } from "./types.js";
 import "./style.css";
 
-type View = "Read" | "Briefs" | "Connections" | "Learn" | "Practice" | "Studio" | "Updates";
+type View = "Read" | "Briefs" | "Connections" | "Learn" | "Practice" | "Studio" | "Updates" | "Reviews";
 type Cursor = { workspaceId: string; sourceId: string; version?: string; sectionId?: string; position?: number };
 type Preview = PreviewData & { after: (result: CommitResult) => Promise<void> };
-type ImportResult = { url: string; status: "saved" | "external" | "failed"; message?: string };
+type ReviewPage = { reviews: (PreviewData & { stale: boolean })[]; total: number };
+type ImportResult = { url: string; status: "saved" | "external" | "already_saved" | "failed"; message?: string };
 type CommitResult = { workspaceId: string; sourceId?: string; version?: string; entryId?: string; imports?: ImportResult[] };
 type WritePayload = Record<string, unknown>;
 type ReadingEvent = Cursor & { action: "save"; eventId: string; trackingId: string; activeSeconds: number };
 type PracticeEvidence = Evidence & { heading: string; page?: number };
 
 const initial: WorkspaceState = { workspace: null, workspaces: [], sources: [], relationships: [], entries: [], reading: null };
-const views: View[] = ["Read", "Briefs", "Connections", "Learn", "Practice", "Studio", "Updates"];
+const views: View[] = ["Read", "Reviews", "Briefs", "Connections", "Learn", "Practice", "Studio", "Updates"];
+const entryViews = { interview: "Practice", brief: "Briefs", reviews: "Reviews", studio: "Studio" } as const;
 const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
 const messageText = (error: unknown) => error instanceof Error ? error.message : String(error);
 const domain = (url: string) => {
@@ -120,6 +122,8 @@ function LinkTrail() {
   const [connections, setConnections] = useState<Connection[] | null>(null);
   const [connectionPassage, setConnectionPassage] = useState<Passage | null>(null);
   const [preview, setPreview] = useState<Preview>();
+  const [reviews, setReviews] = useState<ReviewPage>();
+  const [reviewOffset, setReviewOffset] = useState(0);
   const [history, setHistory] = useState<{ locations: Cursor[]; index: number }>({ locations: [], index: -1 });
   const [objective, setObjective] = useState("");
   const [note, setNote] = useState("");
@@ -139,6 +143,8 @@ function LinkTrail() {
   const readingSection = useRef<string | undefined>(undefined);
   const lastActivity = useRef(0);
   const existingWorkspace = state.workspace?.id;
+  const workspaceRef = useRef(existingWorkspace);
+  workspaceRef.current = existingWorkspace;
   readingSection.current = sectionId;
   progressContext.current = { source, view,
     trackingId: source?.workspaceId === existingWorkspace && state.reading?.enabled ? state.reading.trackingId : undefined };
@@ -311,7 +317,7 @@ function LinkTrail() {
     setBusy("");
     setState(workspace);
     setSource(null);
-    setView(workspace.openView === "interview" ? "Practice" : workspace.openView === "brief" ? "Briefs" : "Read");
+    setView(workspace.openView ? entryViews[workspace.openView] : "Read");
     setImportResults(undefined);
     setPrompt("");
     setAnswer("");
@@ -352,6 +358,40 @@ function LinkTrail() {
     }
   }, [acceptWorkspace, cancelScrollRestore, checkpoint]);
 
+  const loadReviews = useCallback(async (offset = 0) => {
+    const reply = await call<ReviewPage>("research_list_write_previews", { offset });
+    setReviews(reply.data);
+    setReviewOffset(offset);
+  }, []);
+
+  const showReview = useCallback((change: PreviewData, replace = false) => {
+    const review: Preview = {
+      ...change,
+      after: async (result) => {
+        const title = change.changes?.title;
+        const nextView = change.operation === "save_conversation_brief" ? "brief"
+          : result.imports && typeof title === "string" && /interview/i.test(title) ? "interview" : undefined;
+        if (nextView || result.sourceId || workspaceRef.current !== result.workspaceId) {
+          await switchWorkspace(result.workspaceId, result.sourceId, nextView);
+        } else {
+          await refresh(result.workspaceId);
+        }
+        if (result.imports) {
+          setImportResults(result.imports);
+          const saved = result.imports.filter((item) => item.status !== "failed").length;
+          setNotice(`${saved} of ${result.imports.length} links saved to this workspace.`);
+        } else setNotice("Saved to this workspace.");
+      },
+    };
+    setPreview((current) => replace ? review : current ?? review);
+    if (change.workspaceId && !workspaceRef.current) {
+      const request = navigation.current;
+      void call<WorkspaceState>("research_get_workspace", { workspaceId: change.workspaceId }).then(({ data }) => {
+        if (request === navigation.current && !workspaceRef.current) setState(data);
+      }).catch(() => { /* The preview can still be reviewed without loading the workspace. */ });
+    }
+  }, [refresh, switchWorkspace]);
+
   useEffect(() => {
     function onDeepLink(path: string) {
       const match = /^\/workspaces\/([^/?]+)(?:\/sources\/([^/?]+))?$/.exec(path);
@@ -360,20 +400,7 @@ function LinkTrail() {
       catch { setError("This LinkTrail link is invalid."); }
     }
     function onPreview(change: PreviewData) {
-      setPreview({
-        ...change,
-        after: async (result) => {
-          const title = change.changes?.title;
-          const nextView = change.operation === "save_conversation_brief" ? "brief"
-            : result.imports && typeof title === "string" && /interview/i.test(title) ? "interview" : undefined;
-          await switchWorkspace(result.workspaceId, result.sourceId, nextView);
-          if (result.imports) {
-            setImportResults(result.imports);
-            const saved = result.imports.filter((item) => item.status !== "failed").length;
-            setNotice(`${saved} of ${result.imports.length} links saved to this workspace.`);
-          } else setNotice("Saved to this workspace.");
-        },
-      });
+      showReview(change);
     }
     const onWorkspace = (workspace: WorkspaceState) => {
       const id = workspace.workspace?.id;
@@ -387,7 +414,38 @@ function LinkTrail() {
         setError(messageText(cause));
       },
     );
-  }, [acceptWorkspace, checkpoint, clearSelection, switchWorkspace]);
+  }, [acceptWorkspace, checkpoint, clearSelection, showReview, switchWorkspace]);
+
+  useEffect(() => {
+    if (view === "Reviews" && connectionStatus === "ready") {
+      void loadReviews().catch((cause: unknown) => setError(messageText(cause)));
+    }
+  }, [connectionStatus, loadReviews, view]);
+
+  useEffect(() => {
+    const version = state.workspace?.version;
+    if (!existingWorkspace || !state.autoImport || busy || version === undefined) return;
+    let active = true;
+    let checking = false;
+    const workspaceId = existingWorkspace;
+    async function syncSources() {
+      if (!active || checking || document.hidden) return;
+      checking = true;
+      try {
+        const { data } = await call<{ version: number }>("research_get_workspace_version", { workspaceId });
+        if (active && data.version !== version) {
+          const updated = await call<WorkspaceState>("research_get_workspace", { workspaceId });
+          if (active && workspaceRef.current === workspaceId) setState(updated.data);
+        }
+      } catch {
+        // A temporary sync error must not interrupt the current source or answer.
+      } finally {
+        checking = false;
+      }
+    }
+    const timer = window.setInterval(() => void syncSources(), 8000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [busy, existingWorkspace, state.autoImport, state.workspace?.version]);
 
   useEffect(() => {
     if (!source || view !== "Read") return;
@@ -540,13 +598,15 @@ function LinkTrail() {
     const result = await call<CommitResult>("research_commit_write", { token: change.token });
     setPreview((current) => current?.token === change.token ? undefined : current);
     await change.after(result.data);
+    if (view === "Reviews") await loadReviews();
   }
 
-  function cancelPreview(change: Preview) {
+  function cancelPreview(change: PreviewData) {
     void perform("Canceling change…", async () => {
       const result = await call<{ cancelled: boolean }>("research_cancel_write", { token: change.token });
       if (!result.data.cancelled) throw new Error("This change was already saved.");
       setPreview((current) => current?.token === change.token ? undefined : current);
+      if (view === "Reviews") await loadReviews();
     });
   }
 
@@ -732,6 +792,21 @@ function LinkTrail() {
         })}
       </nav>}
       {state.workspace && <details className="tracking">
+        <summary>Public source imports</summary>
+        <label>
+          <input type="checkbox" checked={state.autoImport ?? false} disabled={globalDisabled} onChange={(event) => {
+            const enabled = event.target.checked;
+            const workspaceId = existingWorkspace;
+            if (!workspaceId) return;
+            void perform("Updating source imports…", async () => {
+              const { data } = await call<{ autoImport: boolean }>("research_set_public_import_policy", { workspaceId, enabled });
+              setState((current) => current.workspace?.id === workspaceId ? { ...current, autoImport: data.autoImport } : current);
+            });
+          }} /> Automatically add public links I ask ChatGPT to save
+        </label>
+        <p>Applies to this workspace only. Notes, briefs, and practice answers still use a review.</p>
+      </details>}
+      {state.workspace && <details className="tracking">
         <summary>Reading progress</summary>
         <p>{state.reading?.enabled ? "Saving your position and approximate active time." : "Off. Enable to resume from your last reading position."}</p>
         <button type="button" className="button-secondary compact" disabled={globalDisabled} onClick={() => void setTracking(state.reading?.enabled ? "pause" : "enable")}>{state.reading?.enabled ? "Pause" : "Enable"}</button>
@@ -746,7 +821,7 @@ function LinkTrail() {
           <button className="icon-button" type="button" aria-label="Next source" disabled={history.index >= history.locations.length - 1 || globalDisabled} onClick={() => moveHistory(history.index + 1)}>→</button>
         </div>
         <nav aria-label="Workspace view" className="tabs">
-          {views.map((item) => <button type="button" key={item} aria-current={item === view ? "page" : undefined} className={item === view ? "active" : ""} disabled={!state.workspace || globalDisabled} onClick={() => chooseView(item)}>{item === "Practice" ? "Interview Prep" : item}</button>)}
+          {views.map((item) => <button type="button" key={item} aria-current={item === view ? "page" : undefined} className={item === view ? "active" : ""} disabled={(!state.workspace && item !== "Reviews") || globalDisabled} onClick={() => chooseView(item)}>{item === "Practice" ? "Interview Prep" : item}</button>)}
         </nav>
       </div>
 
@@ -756,8 +831,51 @@ function LinkTrail() {
       </div>}
       {importResults && <details className="banner import-results">
         <summary>Source import results</summary>
-        <ul>{importResults.map(({ url, status, message }) => <li key={url}><strong>{status === "external" ? "Saved as a link" : status === "saved" ? "Saved" : "Failed"}</strong> · {url}{message ? ` · ${message}` : ""}</li>)}</ul>
+        <ul>{importResults.map(({ url, status, message }) => <li key={url}><strong>{status === "external" ? "Saved as a link" : status === "saved" ? "Saved" : status === "already_saved" ? "Already saved" : "Failed"}</strong> · {url}{message ? ` · ${message}` : ""}</li>)}</ul>
       </details>}
+      {preview && <section className="inline-review" role="dialog" aria-modal="false" aria-label="Review change">
+        <h2>Review change</h2>
+        <p>{preview.summary}</p>
+        <p><strong>Destination:</strong> {preview.workspaceTitle ?? (typeof preview.changes?.title === "string" ? `New workspace · ${preview.changes.title}` : "Workspace in this proposal")}</p>
+        <ChangeDetails changes={preview.changes} />
+        <div className="button-row">
+          <button type="button" className="button-primary" disabled={globalDisabled} onClick={() => void perform("Saving change…", () => commit(preview))}>Confirm</button>
+          <button type="button" className="button-secondary" disabled={globalDisabled} onClick={() => cancelPreview(preview)}>Cancel</button>
+          <button type="button" className="button-plain" disabled={globalDisabled} onClick={() => {
+            setPreview(undefined);
+            if (view === "Reviews") void perform("Loading reviews…", () => loadReviews());
+            else void chooseView("Reviews");
+          }}>All reviews</button>
+        </div>
+      </section>}
+
+      {view === "Reviews" && <div className="view-panel">
+        <div className="view-heading"><h1>Pending reviews</h1>
+          <button className="button-secondary" type="button" disabled={globalDisabled} onClick={() => void perform("Loading reviews…", () => loadReviews())}>Refresh reviews</button>
+        </div>
+        {reviews && !reviews.total && <p>No changes are waiting for your approval.</p>}
+        {reviews && reviews.total > 0 && <p>{reviews.total} waiting for review. Previews expire after 15 minutes.</p>}
+        {reviews?.reviews.map((item) => <section className="card" key={item.token}>
+          <h2>{item.summary}</h2>
+          <p>{item.workspaceTitle ?? "New workspace"}{item.stale ? " · Workspace changed" : ""}</p>
+          <ChangeDetails changes={item.changes} />
+          <div className="button-row">
+            <button type="button" className="button-primary" disabled={globalDisabled} onClick={() => {
+              if (!item.stale) showReview(item, true);
+              else void perform("Updating review…", async () => {
+                const refreshed = await call<PreviewData>("research_refresh_write_preview", { token: item.token });
+                showReview(refreshed.data, true);
+                await loadReviews();
+              });
+            }}>{item.stale ? "Review again" : "Open review"}</button>
+            <button type="button" className="button-secondary" disabled={globalDisabled} onClick={() => cancelPreview(item)}>Discard</button>
+          </div>
+        </section>)}
+        {reviews && reviews.total > 20 && <div className="button-row">
+          <button type="button" className="button-secondary" disabled={globalDisabled || reviewOffset === 0} onClick={() => void perform("Loading reviews…", () => loadReviews(reviewOffset - 20))}>Previous reviews</button>
+          <button type="button" className="button-secondary" disabled={globalDisabled || reviewOffset + 20 >= reviews.total} onClick={() => void perform("Loading reviews…", () => loadReviews(reviewOffset + 20))}>More reviews</button>
+        </div>}
+      </div>}
 
       {view === "Read" && <div className="reading-layout">
         <article ref={reader} className="reader" aria-label={source?.title ?? "Reader"} onScroll={onScroll} onPointerDown={() => { lastActivity.current = performance.now(); }} onKeyDown={() => { lastActivity.current = performance.now(); }}>
@@ -871,7 +989,7 @@ function LinkTrail() {
           <h2>Learn the role</h2>
           <div className="button-row">
             <button type="button" className="button-primary" disabled={globalDisabled} onClick={() => void ask(interviewPrompt(
-              "Find and verify up to five relevant public sources, prioritizing the official job description, product documentation and one concrete customer or technical example. Summarize what the role is hired to solve, what is supported by evidence, and what I should ask about. Exclude sources already in the workspace. If you found useful new links, use research_preview_write with operation import_sources and one short relevance reason per URL for a single approval. Do not claim anything is saved from a preview."
+              "Find and verify up to five public sources, prioritizing the official job description, documentation and a technical example. Summarize what the role is hired to solve and what I should ask. Exclude saved sources. Check the workspace settings: if automatic public imports are enabled, add useful links with research_import_public_sources; otherwise prepare one import_sources review. Report what actually happened."
             ))}>Find sources and build my brief</button>
             <button type="button" className="button-secondary" disabled={globalDisabled} onClick={() => void ask(interviewPrompt(
               "Using saved research, give me a short briefing: what the company sells, what problem this role solves, one point I can explain in my own words, and one thing still unverified. Cite the strongest supporting sources."
@@ -1011,13 +1129,6 @@ function LinkTrail() {
       })}>Review hypothesis</button>
     </Modal>}
 
-    {preview && <Modal title="Review change" onClose={() => { if (!busy) cancelPreview(preview); }}>
-      <p>{preview.summary}</p>
-      <ChangeDetails changes={preview.changes} />
-      {error && <p role="alert" className="error-text">{error}</p>}
-      <div className="button-row"><button type="button" className="button-primary" disabled={globalDisabled} onClick={() => void perform("Saving change…", () => commit(preview))}>Confirm</button>
-        <button type="button" className="button-secondary" disabled={globalDisabled} onClick={() => cancelPreview(preview)}>Cancel</button></div>
-    </Modal>}
   </div>;
 }
 
@@ -1025,6 +1136,7 @@ function ChangeDetails({ changes }: { changes?: Record<string, unknown> }) {
   if (!changes) return null;
   const values = [
     ["Title", changes.title],
+    ["Original link", changes.url],
     ["Passage", changes.passage],
     ["Objective", changes.objective],
     ["Text", changes.text],
