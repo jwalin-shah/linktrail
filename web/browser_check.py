@@ -88,13 +88,21 @@ window.addEventListener("message", async ({ source, data }) => {
                 ],
               },
             })
+          : options.get("preview") === "brief"
+          ? await tool("research_preview_write", {
+              workspaceId, operation: "save_conversation_brief", payload: {
+                title: "Independent task verification",
+                text: "We separated a policy’s reported completion from observable task outcomes.",
+                nextQuestion: "How should we measure false completion?",
+              },
+            })
           : options.has("preview")
           ? await tool("research_preview_write", {
               workspaceId, operation: "save_question", payload: { text: "Can a terminal flag substitute for independent task-state verification?" },
             })
           : await tool("research_open_workspace", {
               ...(workspaceId ? { workspaceId } : {}),
-              ...(options.has("interview") ? { view: "interview" } : {}),
+              ...(options.has("brief") ? { view: "brief" } : options.has("interview") ? { view: "interview" } : {}),
             });
         return notify("ui/notifications/tool-result", result);
       }
@@ -383,6 +391,20 @@ def check(base, port, screenshot):
         page.goto(f"{base}/?workspace=Interview+prep+check&interview=1")
         expect(frame.get_by_role("region", name="Saved prep")).to_contain_text("controlled retry", timeout=20_000)
         print("PASS one review creates and fills an interview workspace, contextual research draft, and saved practice reload")
+
+        page.goto(f"{base}/?preview=brief")
+        expect(frame.get_by_role("dialog", name="Review change")).to_contain_text("How should we measure false completion?")
+        frame.get_by_role("button", name="Confirm", exact=True).click()
+        expect(frame.get_by_role("heading", name="Conversation briefs")).to_be_visible()
+        expect(frame.get_by_text("Independent task verification", exact=True)).to_be_visible()
+        page.goto(f"{base}/?workspace=Robocurve&brief=1")
+        expect(frame.locator(".brief").get_by_text("How should we measure false completion?")).to_be_visible()
+        frame.get_by_role("button", name="Continue in ChatGPT").click()
+        page.wait_for_function("window.messages.length === 1")
+        draft = page.evaluate("window.messages[0]")
+        assert "observable task outcomes" in draft["content"][0]["text"]
+        assert draft["_meta"]["openai/message"]["send"] is False
+        print("PASS approved conversation brief, independent workspace reopen, and editable continuation draft")
 
         page.set_viewport_size({"width": 390, "height": 740})
         page.goto(f"{base}/?workspace=XDOF&extensions=0&theme=dark")

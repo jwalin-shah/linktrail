@@ -67,6 +67,9 @@ export interface Entry {
   id: string;
   kind: string;
   text: string;
+  title?: string;
+  nextQuestion?: string;
+  conversationUrl?: string;
   evidence?: Evidence[];
   answer?: string;
   feedback?: string;
@@ -97,7 +100,7 @@ export interface Edge {
 export interface WorkspaceState {
   workspace: Workspace | null;
   openSourceId?: string;
-  openView?: "interview";
+  openView?: "interview" | "brief";
   workspaces: Workspace[];
   sources: SourceSummary[];
   relationships: Edge[];
@@ -129,6 +132,7 @@ export interface Passage {
 
 export interface PreviewData {
   token: string;
+  operation?: string;
   summary: string;
   changes: Record<string, unknown>;
   expiresAt: string;

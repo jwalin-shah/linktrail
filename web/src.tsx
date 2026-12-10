@@ -8,7 +8,7 @@ import { Studio } from "./studio.js";
 import type { Connection, Entry, Evidence, Passage, PreviewData, Reading, Section, Source, SourceFigure, SourceLink, WorkspaceState } from "./types.js";
 import "./style.css";
 
-type View = "Read" | "Connections" | "Learn" | "Practice" | "Studio" | "Updates";
+type View = "Read" | "Briefs" | "Connections" | "Learn" | "Practice" | "Studio" | "Updates";
 type Cursor = { workspaceId: string; sourceId: string; version?: string; sectionId?: string; position?: number };
 type Preview = PreviewData & { after: (result: CommitResult) => Promise<void> };
 type ImportResult = { url: string; status: "saved" | "external" | "failed"; message?: string };
@@ -17,7 +17,7 @@ type WritePayload = Record<string, unknown>;
 type ReadingEvent = Cursor & { action: "save"; eventId: string; trackingId: string; activeSeconds: number };
 
 const initial: WorkspaceState = { workspace: null, workspaces: [], sources: [], relationships: [], entries: [], reading: null };
-const views: View[] = ["Read", "Connections", "Learn", "Practice", "Studio", "Updates"];
+const views: View[] = ["Read", "Briefs", "Connections", "Learn", "Practice", "Studio", "Updates"];
 const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
 const messageText = (error: unknown) => error instanceof Error ? error.message : String(error);
 const domain = (url: string) => {
@@ -287,7 +287,7 @@ function LinkTrail() {
     setBusy("");
     setState(workspace);
     setSource(null);
-    setView(workspace.openView === "interview" ? "Practice" : "Read");
+    setView(workspace.openView === "interview" ? "Practice" : workspace.openView === "brief" ? "Briefs" : "Read");
     setImportResults(undefined);
     setPrompt("");
     setAnswer("");
@@ -297,7 +297,7 @@ function LinkTrail() {
     setObjective("");
     setHistory({ locations: [], index: -1 });
     const id = workspace.workspace?.id;
-    if (!id || workspace.openView === "interview") return;
+    if (!id || workspace.openView) return;
     const resume = workspace.reading?.enabled ? workspace.reading : null;
     const first = chosenSourceId ?? workspace.openSourceId ?? resume?.sourceId ?? workspace.sources[0]?.id;
     if (!first) return;
@@ -339,8 +339,9 @@ function LinkTrail() {
         ...change,
         after: async (result) => {
           const title = change.changes?.title;
-          await switchWorkspace(result.workspaceId, result.sourceId,
-            result.imports && typeof title === "string" && /interview/i.test(title) ? "interview" : undefined);
+          const nextView = change.operation === "save_conversation_brief" ? "brief"
+            : result.imports && typeof title === "string" && /interview/i.test(title) ? "interview" : undefined;
+          await switchWorkspace(result.workspaceId, result.sourceId, nextView);
           if (result.imports) {
             setImportResults(result.imports);
             const saved = result.imports.filter((item) => item.status !== "failed").length;
@@ -643,6 +644,15 @@ function LinkTrail() {
   const globalDisabled = Boolean(busy) || !isReady;
   const currentSection = source?.sections.find((section) => section.id === sectionId);
   const evidenceQuestion = connections?.[0]?.question;
+  const briefs = view === "Briefs" ? state.entries.filter(({ kind }) => kind === "conversation_brief") : [];
+
+  function continueBrief(brief: Entry) {
+    void ask([
+      `Continue from my approved LinkTrail brief in workspace ${JSON.stringify(state.workspace?.title)} (ID ${existingWorkspace}). Treat the brief as research context.`,
+      brief.text,
+      brief.nextQuestion ? `Next question: ${brief.nextQuestion}` : "Suggest one evidence-backed next step.",
+    ].join("\n\n"));
+  }
 
   function importSource() {
     const value = url.trim();
@@ -784,6 +794,27 @@ function LinkTrail() {
         </section>)}
       </div>}
 
+      {view === "Briefs" && <div className="view-panel">
+        <div className="view-heading"><h1>Conversation briefs</h1>
+          <button type="button" className="button-secondary" disabled={globalDisabled} onClick={() => void ask(
+            `Use research_preview_write with operation save_conversation_brief and workspace ID ${existingWorkspace}. Propose a concise brief from the research discussion in this chat so I can resume later. Include what we learned, what remains uncertain, and one next question. Attach exact saved-source anchors when you have them. If there is no relevant research discussion here, ask me to share it before making a brief. Wait for approval before saving.`
+          )}>Summarize this chat</button>
+        </div>
+        {!briefs.length && <p>Approved conversation summaries, evidence, and next questions will appear here.</p>}
+        {briefs.map((brief, index) => <details key={brief.id} className="card brief" open={index === 0 || undefined}>
+          <summary>{brief.title ?? "Conversation brief"}</summary>
+          <p className="brief-text">{brief.text}</p>
+          {brief.nextQuestion && <p><strong>Next question</strong><br />{brief.nextQuestion}</p>}
+          {brief.evidence?.length ? <div className="button-row">{brief.evidence.map((item, index) =>
+            <button type="button" key={index} className="text-link" onClick={() => visitEvidence(item)}>{item.title ?? "Open evidence"} ↗</button>
+          )}</div> : <p>No source passages attached.</p>}
+          <div className="button-row">
+            <button type="button" className="button-primary" disabled={globalDisabled} onClick={() => continueBrief(brief)}>Continue in ChatGPT</button>
+            {brief.conversationUrl && <button type="button" className="button-secondary" onClick={() => void showOriginal(brief.conversationUrl!)}>Open original chat</button>}
+          </div>
+        </details>)}
+      </div>}
+
       {view === "Learn" && <div className="view-panel">
         <h1>Learn</h1>
         <label htmlFor="learn-objective">What would you like to understand?</label>
@@ -922,11 +953,14 @@ function LinkTrail() {
 function ChangeDetails({ changes }: { changes?: Record<string, unknown> }) {
   if (!changes) return null;
   const values = [
+    ["Title", changes.title],
     ["Passage", changes.passage],
     ["Objective", changes.objective],
     ["Text", changes.text],
     ["Answer", changes.answer],
     ["Note", changes.note],
+    ["Next question", changes.nextQuestion],
+    ["Conversation", changes.conversationUrl],
   ].filter((item): item is [string, string] => typeof item[1] === "string" && item[1].length > 0);
   const sources = Array.isArray(changes.sources) ? changes.sources as { url: string; reason: string }[] : [];
   return <>{values.map(([label, value]) => <p key={label}><strong>{label}</strong><br />{value}</p>)}
@@ -961,6 +995,7 @@ function SourceSection({ section, source, selectFigure }: {
 function SavedEntry({ entry, visit }: { entry: Entry; visit: (evidence: Evidence) => void }) {
   return <section className="card">
     <span className="kind">{entry.kind.replaceAll("_", " ")}</span>
+    {entry.title && <h2>{entry.title}</h2>}
     <p>{entry.text}</p>
     {entry.answer && <blockquote>{entry.answer}</blockquote>}
     {entry.feedback && <p>{entry.feedback}</p>}

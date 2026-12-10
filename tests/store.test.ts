@@ -22,6 +22,39 @@ function fixture(url: string, version: string): RetrievedSource {
 }
 const error = (code: string) => (value: unknown) => value instanceof ResearchError && value.code === code;
 
+test("conversation briefs retain exact versioned evidence from authorized workspaces", async () => {
+  let version = "rev-1";
+  const store = new Store(":memory:", async (url) => fixture(url, version));
+  const apply = (principal: string, input: PreviewInput) =>
+    store.commit(principal, store.preview(principal, input).token);
+  try {
+    const { workspaceId } = await apply(owner, { operation: "create_workspace", payload: { title: "XDOF" } });
+    const { workspaceId: notesId } = await apply(owner, { operation: "create_workspace", payload: { title: "Synthesis" } });
+    const { sourceId } = await apply(owner, { workspaceId, operation: "import_source", payload: { url: mockUrl } });
+    assert.ok(sourceId);
+    version = "rev-2";
+    await apply(owner, { workspaceId, operation: "import_source", payload: { url: mockUrl } });
+    const input: PreviewInput = { workspaceId: notesId, operation: "save_conversation_brief", payload: {
+      title: "Independent verification", text: "Separate reported completion from observed outcomes.",
+      nextQuestion: "What would a blinded evaluator measure?",
+      evidence: [{ workspaceId, sourceId, version: "rev-1", sectionId: "intro", passage: sample }],
+    } };
+    const plan = store.preview(owner, input);
+    assert.equal(store.snapshot(owner, notesId).entries.length, 0);
+    const result = await store.commit(owner, plan.token);
+    const [saved] = store.snapshot(owner, notesId).entries;
+    assert.equal(saved.id, result.entryId);
+    assert.equal(saved.kind, "conversation_brief");
+    assert.equal(saved.nextQuestion, input.payload.nextQuestion);
+    assert.match(JSON.stringify(saved.evidence), /rev-1/);
+    const { workspaceId: otherId } = await apply("other", { operation: "create_workspace", payload: { title: "Other" } });
+    await assert.rejects(apply("other", { ...input, workspaceId: otherId }), error("NOT_FOUND"));
+    assert.equal(store.snapshot("other", otherId).entries.length, 0);
+  } finally {
+    store.db.close();
+  }
+});
+
 test("one approval creates an interview workspace and imports a deduplicated public shortlist", async () => {
   const blocked = "https://linktrail-source.example/unavailable";
   const external = "https://linktrail-source.example/large.pdf";

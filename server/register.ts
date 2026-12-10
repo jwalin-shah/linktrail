@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { McpServer, ResourceTemplate, type CallToolResult, type ToolAnnotations } from "@modelcontextprotocol/server";
 import { OpenAIExtensions, type OpenAIUiToolMetadata } from "@openai/mcp-extensions/server";
 import { z } from "zod";
-import { id, text, sourceRef, workspaceRef, sourceSchema, workspaceSchema, readingInput, readingSchema, previewChangesSchema, previewInput, passageSchema, relationshipSchema, entrySchema, sourceLinkSchema, searchMatchSchema, importResultSchema, ResearchError } from "./contracts.js";
+import { id, text, sourceRef, workspaceRef, sourceSchema, workspaceSchema, readingInput, readingSchema, previewChangesSchema, previewInput, writeOperation, passageSchema, relationshipSchema, entrySchema, sourceLinkSchema, searchMatchSchema, importResultSchema, ResearchError } from "./contracts.js";
 import { Store, summarize } from "./store.js";
 import { RetrievalError } from "./retrieval.js";
 import { ASSET_CHUNK, PDF_BYTES } from "./paper-assets.js";
@@ -66,10 +66,11 @@ export function makeServer(store: Store, owner: string) {
     z.object({}), z.object({ workspaces: z.array(workspaceSchema) }), () => result({ workspaces: store.list(owner) }));
   tool("research_get_workspace", { title: "Read research workspace", description: "Use this when looking up a workspace's sources, saved evidence, questions, and reading position." },
     workspaceRef, stateSchema, ({ workspaceId }) => result(store.snapshot(owner, workspaceId)));
-  tool("research_open_workspace", { title: "Open LinkTrail", description: "Open the interactive reader or set view to interview for the Interview Prep panel. Pass an existing workspace ID if known. Set sourceId to open a saved source in the reader.",
+  const workspaceView = z.enum(["interview", "brief"]);
+  tool("research_open_workspace", { title: "Open LinkTrail", description: "Open the interactive reader, or set view to interview for Interview Prep or brief for saved conversation briefs. Pass an existing workspace ID if known. Set sourceId to open a saved source in the reader.",
     meta: { ui: { resourceUri: APP_URI }, "openai/ui": uiMeta, "openai/outputTemplate": APP_URI } },
-    z.object({ workspaceId: id.optional(), sourceId: id.optional(), view: z.literal("interview").optional() }),
-    stateSchema.extend({ openSourceId: id.optional(), openView: z.literal("interview").optional() }),
+    z.object({ workspaceId: id.optional(), sourceId: id.optional(), view: workspaceView.optional() }),
+    stateSchema.extend({ openSourceId: id.optional(), openView: workspaceView.optional() }),
     ({ workspaceId, sourceId, view }) => {
       const state = store.snapshot(owner, workspaceId);
       if (sourceId && state.workspace) store.source(owner, state.workspace.id, sourceId);
@@ -122,10 +123,10 @@ export function makeServer(store: Store, owner: string) {
   tool("research_resume_reading", { title: "Resume reading", description: "Use this to retrieve a workspace's opt-in reading position." },
     workspaceRef, z.object({ reading: readingSchema.nullable() }),
     ({ workspaceId }) => result({ reading: store.reading(owner, workspaceId) }));
-  tool("research_preview_write", { title: "Preview a research change", description: "Preview a change for user confirmation in LinkTrail. For research discovery, use import_sources to review up to five public URLs together, each with a short reason. Supply workspaceId to add to an existing workspace, or payload.title and optional objective to create a new one with the sources in the same approval. Do not claim changes have been saved until confirmed and verified.",
+  tool("research_preview_write", { title: "Preview a research change", description: "Preview a change for user confirmation. Use save_conversation_brief to save a concise synthesis of a conversation the user has shared, with title, text, optional nextQuestion, and exact evidence anchors when available. Distinguish source claims, hypotheses and open questions. Use conversationUrl only when provided. For discovery, use import_sources with up to five public URLs and reasons in one review, with workspaceId or a new title. Do not claim anything is saved until confirmed and verified.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     meta: { ui: { resourceUri: APP_URI }, "openai/outputTemplate": APP_URI } },
-    previewInput, z.object({ token: id, summary: z.string(), changes: previewChangesSchema, expiresAt: z.string() }),
+    previewInput, z.object({ token: id, operation: writeOperation, summary: z.string(), changes: previewChangesSchema, expiresAt: z.string() }),
     (args) => result(store.preview(owner, args)));
   tool("research_commit_write", { title: "Apply approved research change", description: "Apply a preview after the user confirms in the reader. Rechecks access and version.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true, idempotentHint: true }, meta: { ui: { visibility: ["app"] } } },

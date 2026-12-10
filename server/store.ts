@@ -179,7 +179,7 @@ export class Store {
       this.db.prepare("INSERT INTO pending(token,owner,workspaceId,expected,operation,payload,expires) VALUES(?,?,?,?,?,?,?)")
         .run(token, owner, workspace?.id ?? null, workspace?.version ?? null, operation, JSON.stringify(changes), expires);
     });
-    return { token, summary, changes, expiresAt: new Date(expires).toISOString() };
+    return { token, operation, summary, changes, expiresAt: new Date(expires).toISOString() };
   }
   private createWorkspace(owner: string, title: string, objective: string) {
     const id = randomUUID();
@@ -312,6 +312,11 @@ export class Store {
       case "save_learning_attempt":
         record = payloads.save_learning_attempt.parse(body);
         break;
+      case "save_conversation_brief": {
+        const { evidence, ...brief } = payloads.save_conversation_brief.parse(body);
+        record = { ...brief, evidence: (evidence ?? []).map((item) => this.passage(owner, item)) };
+        break;
+      }
       default: throw new ResearchError("UNSUPPORTED", "This change is unsupported.");
     }
     const fingerprint = createHash("sha256").update(JSON.stringify([kind, record])).digest("hex");

@@ -148,6 +148,9 @@ textarea { min-height: 55px; resize: vertical; }
 .banner.error { background: var(--danger-faint); }
 .banner.import-results { display: block; max-height: 25vh; overflow: auto; overflow-wrap: anywhere; }
 .review-sources { overflow-wrap: anywhere; }
+.brief { overflow-wrap: anywhere; }
+.brief summary { cursor: pointer; font-weight: 700; margin-bottom: 8px; }
+.brief-text { white-space: pre-wrap; }
 
 .reading-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 170px); flex: 1; min-height: 0; }
 .reading-layout:not(:has(.research-shelf)) { grid-template-columns: 1fr; }

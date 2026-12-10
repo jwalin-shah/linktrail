@@ -6,6 +6,10 @@ export const workspaceRef = z.object({ workspaceId: id });
 export const sourceRef = workspaceRef.extend({ sourceId: id, version: id.optional() });
 const anchor = sourceRef.extend({ version: id, sectionId: id, passage: text });
 export const evidence = z.array(anchor).min(1).max(5);
+const conversationUrl = z.string().regex(
+  /^https:\/\/chatgpt\.com\/c\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i,
+  "Use the original ChatGPT conversation URL.",
+);
 const listedSource = z.object({
   url: z.url({ protocol: /^https?$/ }).max(2048),
   reason: z.string().trim().min(1).max(300),
@@ -24,8 +28,16 @@ export const payloads = {
   save_finding: z.object({ text, evidence }),
   save_hypothesis: z.object({ text, evidence }),
   save_learning_attempt: z.object({ text, answer: text, feedback: text.optional() }),
+  save_conversation_brief: z.object({
+    title: z.string().trim().min(1).max(100),
+    text,
+    nextQuestion: text.optional(),
+    conversationUrl: conversationUrl.optional(),
+    evidence: evidence.optional(),
+  }),
 };
 export type Operation = keyof typeof payloads;
+export const writeOperation = z.enum(["create_workspace", "import_source", "import_sources", "follow_link", "save_highlight", "save_question", "save_finding", "save_hypothesis", "save_learning_attempt", "save_conversation_brief"]);
 export const previewChangesSchema = z.object({
   title: payloads.create_workspace.shape.title.optional(),
   objective: z.string().max(3000).optional(),
@@ -34,10 +46,11 @@ export const previewChangesSchema = z.object({
   sourceId: id.optional(), version: id.optional(), linkId: id.optional(), sectionId: id.optional(),
   text: text.optional(), passage: text.optional(), note: text.optional(),
   answer: text.optional(), feedback: text.optional(), evidence: evidence.optional(),
+  nextQuestion: text.optional(), conversationUrl: conversationUrl.optional(),
 });
 export const previewInput = z.object({
   workspaceId: id.optional(),
-  operation: z.enum(["create_workspace", "import_source", "import_sources", "follow_link", "save_highlight", "save_question", "save_finding", "save_hypothesis", "save_learning_attempt"]),
+  operation: writeOperation,
   payload: previewChangesSchema,
 });
 export type PreviewInput = z.infer<typeof previewInput>;
@@ -76,6 +89,7 @@ export const relationshipSchema = z.object({
 });
 export const entrySchema = z.object({
   id, kind: z.string(), createdAt: z.string(), text: z.string().optional(), note: z.string().optional(),
+  title: z.string().optional(), nextQuestion: z.string().optional(), conversationUrl: conversationUrl.optional(),
   answer: z.string().optional(), feedback: z.string().optional(), status: z.string().optional(),
   objective: z.string().optional(), reviewStatus: z.string().optional(), confidence: z.string().optional(),
   sourceId: id.optional(), version: id.optional(), sectionId: id.optional(),
