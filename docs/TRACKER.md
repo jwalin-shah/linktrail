@@ -8,9 +8,16 @@ Updated December 10, 2026. Submission deadline **4 p.m. Pacific**.
 - [x] Real Robocurve job import and original link provenance. Followed its RoboHarm link and independently verified XDOF Ember-0 evidence.
 - [x] Workspace creation and ownership, source and passage versions, history, search, approval previews, idempotent saves, and fresh persistence readback.
 - [x] Browser host harness exercised selection context, explicit editable message, context removal, mobile fallback, confirmed saves, independent practice and opt-in reading progress.
-- [x] MCP Inspector discovered the advertised tools. Live MCP test recreated the Robocurve-to-XDOF evidence workflow and saved an untested hypothesis.
+- [x] MCP Inspector listed 13 tools and called workspace discovery. It reported zero schema errors and 15 warnings about permissive fields. The live MCP test recreated the Robocurve-to-XDOF evidence workflow and saved an untested hypothesis.
 - [x] API credits handoff. The grant is already available and the user has their API key configured.
 - [x] Plugin metadata template, archive allowlist and CRC verification, submission copy, and verified planning/build thread IDs.
+
+## Verified checks
+
+- `npm run typecheck` and `npm run build` passed.
+- `LINKTRAIL_LIVE_SOURCES=1 npm test` passed all 10 tests, including OAuth claim checks with signed fixture tokens.
+- `python3 web/browser_check.py` passed the six browser-harness scenarios.
+- `npm audit --omit=dev` reported zero advisories at handoff.
 
 ## Next in order
 
