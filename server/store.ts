@@ -11,7 +11,7 @@ type Receipt = { workspaceId: string; sourceId?: string; version?: string; entry
 type Pending = { workspaceId: string | null; expected: number | null; operation: Operation; payload: string; receipt: string | null; expires: number };
 type Origin = { sourceId: string; version: string; linkId: string; url: string; type: string; context: string; sectionId: string; depth: number };
 type Shortlist = z.infer<typeof sourceShortlist>;
-type FetchedSource = { url: string; source?: RetrievedSource; message?: string };
+type FetchedSource = { url: string; source?: RetrievedSource; message?: string; retryable?: boolean };
 
 const now = () => new Date().toISOString();
 const parse = <T>(value: unknown) => JSON.parse(String(value)) as T;
@@ -73,6 +73,9 @@ export class Store {
       CREATE TABLE IF NOT EXISTS publicImportPolicy (
         workspaceId TEXT PRIMARY KEY REFERENCES workspace(id), authorization TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS publicImportDefault (
+        owner TEXT PRIMARY KEY
+      );
       CREATE VIRTUAL TABLE IF NOT EXISTS passages USING fts5(workspaceId UNINDEXED, sourceId UNINDEXED, version UNINDEXED, sectionId UNINDEXED, heading, body);
     `);
   }
@@ -88,7 +91,8 @@ export class Store {
   snapshot(owner: string, workspaceId?: string) {
     const workspaces = this.list(owner);
     const workspace = workspaceId ? this.workspace(owner, workspaceId) : workspaces[0] ?? null;
-    if (!workspace) return { workspace, workspaces, sources: [], relationships: [], entries: [], reading: null, autoImport: false };
+    const autoImportDefault = this.publicImportDefault(owner);
+    if (!workspace) return { workspace, workspaces, sources: [], relationships: [], entries: [], reading: null, autoImport: false, autoImportDefault };
     return {
       workspace, workspaces,
       sources: this.db.prepare("SELECT r.data FROM source s JOIN revision r ON r.sourceId=s.id AND r.version=s.version WHERE s.workspaceId=? ORDER BY s.rowid").all(workspace.id)
@@ -97,6 +101,7 @@ export class Store {
       entries: this.db.prepare("SELECT data FROM entry WHERE workspaceId=? ORDER BY rowid DESC LIMIT 100").all(workspace.id).map((row) => parse<Record<string, unknown>>(row.data)),
       reading: this.reading(owner, workspace.id),
       autoImport: Boolean(this.importAuthorization(workspace.id)),
+      autoImportDefault,
     };
   }
   private importAuthorization(workspaceId: string) {
@@ -108,6 +113,14 @@ export class Store {
       this.db.prepare("INSERT OR IGNORE INTO publicImportPolicy VALUES(?,?)").run(workspaceId, randomUUID());
     } else this.db.prepare("DELETE FROM publicImportPolicy WHERE workspaceId=?").run(workspaceId);
     return { autoImport: enabled };
+  }
+  private publicImportDefault(owner: string) {
+    return Boolean(this.db.prepare("SELECT 1 FROM publicImportDefault WHERE owner=?").get(owner));
+  }
+  setPublicImportDefault(owner: string, enabled: boolean) {
+    if (enabled) this.db.prepare("INSERT OR IGNORE INTO publicImportDefault VALUES(?)").run(owner);
+    else this.db.prepare("DELETE FROM publicImportDefault WHERE owner=?").run(owner);
+    return { autoImportDefault: enabled };
   }
   async importPublicSources(owner: string, workspaceId: string, sources: Shortlist) {
     this.workspace(owner, workspaceId);
@@ -260,6 +273,7 @@ export class Store {
     const id = randomUUID();
     const stamp = now();
     this.db.prepare("INSERT INTO workspace(id,owner,title,objective,createdAt,updatedAt) VALUES(?,?,?,?,?,?)").run(id, owner, title, objective, stamp, stamp);
+    if (this.publicImportDefault(owner)) this.setPublicImportPolicy(owner, id, true);
     return id;
   }
   private pending(owner: string, token: string): Pending {
@@ -324,14 +338,14 @@ export class Store {
       try { return { url, source: await this.retrieve(url) }; }
       catch (error) {
         if (!(error instanceof RetrievalError)) throw error;
-        return { url, message: error.message };
+        return { url, message: error.message, retryable: ["timeout", "busy", "unavailable"].includes(error.code) };
       }
     }));
   }
   private saveShortlist(workspaceId: string, fetched: FetchedSource[], addOnly = false): NonNullable<Receipt["imports"]> {
     const saved = new Map<string, Source>();
-    return fetched.map(({ url, source, message }) => {
-      if (!source) return { url, status: "failed", message: message ?? "This source could not be retrieved." };
+    return fetched.map(({ url, source, message, retryable }) => {
+      if (!source) return { url, status: "failed", message: message ?? "This source could not be retrieved.", ...(retryable ? { retryable } : {}) };
       if (addOnly) {
         const existing = this.db.prepare("SELECT id FROM source WHERE workspaceId=? AND canonicalUrl=?").get(workspaceId, source.canonicalUrl);
         if (existing) return { url, status: "already_saved", sourceId: String(existing.id) };

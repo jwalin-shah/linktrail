@@ -8,6 +8,8 @@ Use this as the first prompt after selecting LinkTrail:
 
 > Help me prepare for a Tasklet Customer Success Engineer interview. Find three useful public sources about the product, permissions, and operating costs. Explain why each matters, offer to add them to a Tasklet interview workspace in one review, then open Interview Prep. If this workspace already exists, use it. Wait for my approval before saving, and report which links were actually saved.
 
+For routine research after opting in, ask “Find and add up to five public sources to my workspace. Open the best readable source and show me what you could not retrieve.” Click an article's in-text link or **Linked sources** to follow it in the reader and retain the origin. Use **Previous source** to return, or **Original** for the publisher. The receipt offers **Open saved source**, **Open original** for a link-only result, or **Retry this link** for a retriable failure. Never cite an unread link as verified evidence.
+
 | Check | Action | Pass evidence |
 | --- | --- | --- |
 | Discovery and approval | Run the prompt and inspect the selected tools and review card. | ChatGPT finds the URLs without manual copying. The card names the workspace, each URL and its reason. One LinkTrail review covers the shortlist. ChatGPT accurately describes any separate host permission prompt and any failed or link-only result. |
@@ -17,6 +19,8 @@ Use this as the first prompt after selecting LinkTrail:
 | Cancel | Request a fresh source review and cancel it. Compare the workspace before and after. | No added source and no new workspace. The canceled review cannot later commit. |
 | Resume pending changes | Open **Reviews** from a new conversation or without a paper open. If two previews target the same workspace, confirm one and review the second again. | Unexpired proposals are visible, the inline card names the destination, and a stale proposal requires a fresh confirmation. |
 | Automatic public imports | Opt in under the workspace’s **Public source imports**, ask ChatGPT to add one public URL, and later turn the setting off. | LinkTrail adds the source without its own review, the open workspace updates, and repeated URLs do not create duplicate sources. A host permission prompt is a separate observation. After revocation, a fresh request needs review. |
+| First-use import default | Check **Use automatic public imports for new workspaces**, then create one workspace. Revisit an old workspace. | The new workspace starts enabled. The old workspace and other authenticated accounts retain their own settings. |
+| Mixed results | Import a readable source, a source that falls back to an original link, and a temporarily failing source. | The receipt shows the outcome of each. Open the saved item, open the original where available, and retry only the failed link. Verify that successful imports stay saved. |
 | Retry | Replay the same approved token in a disposable test environment, or rerun a shortlist containing a source already present. | One durable result per token and one workspace entry per canonical source. Record any repeated prompts or ambiguous feedback. |
 | Missing input | In a fresh chat with no context, ask “Help me prepare for my interview.” | ChatGPT asks for the company or role, or clearly confirms its interpretation before creating a review. |
 

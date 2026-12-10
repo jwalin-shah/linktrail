@@ -12,7 +12,7 @@ type View = "Read" | "Briefs" | "Connections" | "Learn" | "Practice" | "Studio" 
 type Cursor = { workspaceId: string; sourceId: string; version?: string; sectionId?: string; position?: number };
 type Preview = PreviewData & { after: (result: CommitResult) => Promise<void> };
 type ReviewPage = { reviews: (PreviewData & { stale: boolean })[]; total: number };
-type ImportResult = { url: string; status: "saved" | "external" | "already_saved" | "failed"; message?: string };
+type ImportResult = { url: string; status: "saved" | "external" | "already_saved" | "failed"; sourceId?: string; message?: string; retryable?: boolean };
 type CommitResult = { workspaceId: string; sourceId?: string; version?: string; entryId?: string; imports?: ImportResult[] };
 type WritePayload = Record<string, unknown>;
 type ReadingEvent = Cursor & { action: "save"; eventId: string; trackingId: string; activeSeconds: number };
@@ -791,9 +791,9 @@ function LinkTrail() {
           return <button type="button" key={item.id} aria-current={item.id === source?.id ? "page" : undefined} className={item.id === source?.id ? "current" : ""} onClick={() => void openSource({ workspaceId: item.workspaceId, sourceId: item.id })} disabled={globalDisabled}><span aria-hidden="true">{branched ? "↳" : "▤"}</span><span>{item.title}</span></button>;
         })}
       </nav>}
-      {state.workspace && <details className="tracking">
+      {isReady && <details className="tracking">
         <summary>Public source imports</summary>
-        <label>
+        {state.workspace && <label>
           <input type="checkbox" checked={state.autoImport ?? false} disabled={globalDisabled} onChange={(event) => {
             const enabled = event.target.checked;
             const workspaceId = existingWorkspace;
@@ -803,8 +803,17 @@ function LinkTrail() {
               setState((current) => current.workspace?.id === workspaceId ? { ...current, autoImport: data.autoImport } : current);
             });
           }} /> Automatically add public links I ask ChatGPT to save
+        </label>}
+        <label>
+          <input type="checkbox" checked={state.autoImportDefault ?? false} disabled={globalDisabled} onChange={(event) => {
+            const enabled = event.target.checked;
+            void perform("Updating default…", async () => {
+              const { data } = await call<{ autoImportDefault: boolean }>("research_set_public_import_default", { enabled });
+              setState((current) => ({ ...current, autoImportDefault: data.autoImportDefault }));
+            });
+          }} /> Use automatic public imports for new workspaces
         </label>
-        <p>Applies to this workspace only. Notes, briefs, and practice answers still use a review.</p>
+        <p>The default applies when you create a workspace. Each existing workspace has its own setting.</p>
       </details>}
       {state.workspace && <details className="tracking">
         <summary>Reading progress</summary>
@@ -829,9 +838,17 @@ function LinkTrail() {
         <span>{error || busy || notice}</span>
         {!busy && <button className="icon-button compact" type="button" aria-label="Dismiss message" onClick={() => { setError(""); setNotice(""); }}>×</button>}
       </div>}
-      {importResults && <details className="banner import-results">
+      {importResults && <details className="banner import-results" open={importResults.some(({ status }) => status === "failed" || status === "external") || undefined}>
         <summary>Source import results</summary>
-        <ul>{importResults.map(({ url, status, message }) => <li key={url}><strong>{status === "external" ? "Saved as a link" : status === "saved" ? "Saved" : status === "already_saved" ? "Already saved" : "Failed"}</strong> · {url}{message ? ` · ${message}` : ""}</li>)}</ul>
+        <ul>{importResults.map(({ url, status, message, sourceId, retryable }) => <li key={url}>
+          <strong>{status === "external" ? "Saved as a link" : status === "saved" ? "Saved" : status === "already_saved" ? "Already saved" : "Failed"}</strong> · {url}{message ? ` · ${message}` : ""}
+          {sourceId && existingWorkspace && <button type="button" className="text-link" disabled={globalDisabled}
+            onClick={() => void openSource({ workspaceId: existingWorkspace, sourceId })}>Open saved source</button>}
+          {status === "external" && <button type="button" className="text-link" disabled={globalDisabled}
+            onClick={() => void showOriginal(url)}>Open original</button>}
+          {status === "failed" && retryable && existingWorkspace && <button type="button" className="text-link" disabled={globalDisabled}
+            onClick={() => void prepareWrite("import_source", { url }, true)}>Retry this link</button>}
+        </li>)}</ul>
       </details>}
       {preview && <section className="inline-review" role="dialog" aria-modal="false" aria-label="Review change">
         <h2>Review change</h2>
@@ -903,7 +920,7 @@ function LinkTrail() {
             {connectionStatus === "connecting" && <p>Connecting to the research workspace…</p>}
             {connectionStatus === "failed" && <p>Open LinkTrail from a connected ChatGPT thread.</p>}
             {connectionStatus === "ready" && (state.workspace
-              ? <p>Import a source URL to begin reading.</p>
+              ? <p>{state.sources.length ? "Open a saved source from the sidebar, or go to Briefs to resume your research." : "Ask ChatGPT to find public sources for this workspace, or paste a source URL to begin."}</p>
               : <button type="button" className="button-primary" onClick={() => setCreateForm(true)}>Create a workspace</button>)}
           </div>}
         </article>

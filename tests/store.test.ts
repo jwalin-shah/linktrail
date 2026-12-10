@@ -116,6 +116,27 @@ test("automatic public imports are opt-in, add-only, and stop when revoked durin
   }
 });
 
+test("the public import default is personal and applies only to newly created workspaces", async () => {
+  const store = new Store(":memory:");
+  const create = async (principal: string, title: string) => (await store.commit(principal,
+    store.preview(principal, { operation: "create_workspace", payload: { title } }).token)).workspaceId;
+  try {
+    const existing = await create(owner, "Existing");
+    store.setPublicImportDefault(owner, true);
+    const anotherOwner = await create("other", "Other");
+    const next = await create(owner, "New");
+    assert.equal(store.snapshot(owner, existing).autoImport, false);
+    assert.equal(store.snapshot("other", anotherOwner).autoImport, false);
+    assert.equal(store.snapshot(owner, next).autoImport, true);
+    store.setPublicImportDefault(owner, false);
+    const later = await create(owner, "Later");
+    assert.equal(store.snapshot(owner, later).autoImport, false);
+    assert.equal(store.snapshot(owner, next).autoImport, true);
+  } finally {
+    store.db.close();
+  }
+});
+
 test("one approval creates an interview workspace and imports a deduplicated public shortlist", async () => {
   const blocked = "https://linktrail-source.example/unavailable";
   const external = "https://linktrail-source.example/large.pdf";
@@ -142,6 +163,7 @@ test("one approval creates an interview workspace and imports a deduplicated pub
     const receipt = await store.commit(owner, preview.token);
     assert.deepEqual(retrieved, [mockUrl, blocked, external]);
     assert.deepEqual(receipt.imports?.map(({ status }) => status), ["saved", "failed", "external"]);
+    assert.equal(receipt.imports?.[1].retryable, true);
     assert.equal(store.snapshot(owner, receipt.workspaceId).sources.length, 2);
     assert.deepEqual(await store.commit(owner, preview.token), receipt);
     assert.equal(retrieved.length, 3);

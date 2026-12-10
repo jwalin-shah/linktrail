@@ -107,6 +107,7 @@ export interface WorkspaceState {
   entries: Entry[];
   reading: Reading | null;
   autoImport?: boolean;
+  autoImportDefault?: boolean;
 }
 
 export interface Connection {

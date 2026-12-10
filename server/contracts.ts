@@ -62,6 +62,7 @@ export const writePreviewSchema = z.object({
 export const importResultSchema = z.object({
   url: z.string(), status: z.enum(["saved", "external", "already_saved", "failed"]),
   sourceId: id.optional(), message: z.string().optional(),
+  retryable: z.boolean().optional(),
 });
 export const readingInput = workspaceRef.extend({
   action: z.enum(["enable", "pause", "delete", "save"]),

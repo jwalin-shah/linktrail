@@ -8,7 +8,7 @@ import { RetrievalError } from "./retrieval.js";
 import { ASSET_CHUNK, PDF_BYTES } from "./paper-assets.js";
 import { connectionInput, connectionOutput, connections } from "./connections.js";
 
-export const APP_URI = "ui://linktrail/research-v3";
+export const APP_URI = "ui://linktrail/research-v4";
 const uiMime = "text/html;profile=mcp-app";
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
 const stateSchema = z.object({
@@ -16,6 +16,7 @@ const stateSchema = z.object({
   workspaces: z.array(workspaceSchema), sources: z.array(sourceSchema),
   relationships: z.array(relationshipSchema), entries: z.array(entrySchema), reading: readingSchema.nullable(),
   autoImport: z.boolean(),
+  autoImportDefault: z.boolean(),
 });
 
 function result(data: Record<string, unknown>, meta?: Record<string, unknown>): CallToolResult {
@@ -143,6 +144,12 @@ export function makeServer(store: Store, owner: string) {
     meta: { ui: { visibility: ["app"] } },
   }, workspaceRef.extend({ enabled: z.boolean() }), z.object({ autoImport: z.boolean() }),
   ({ workspaceId, enabled }) => result(store.setPublicImportPolicy(owner, workspaceId, enabled)));
+  tool("research_set_public_import_default", {
+    title: "Set the default for new workspaces", description: "Control whether newly created workspaces enable automatic public imports for this account.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: true },
+    meta: { ui: { visibility: ["app"] } },
+  }, z.object({ enabled: z.boolean() }), z.object({ autoImportDefault: z.boolean() }),
+  ({ enabled }) => result(store.setPublicImportDefault(owner, enabled)));
   tool("research_get_workspace_version", { title: "Check workspace version", description: "Detect when saved workspace data changes.", meta: { ui: { visibility: ["app"] } } },
     workspaceRef, z.object({ version: z.number().int() }), ({ workspaceId }) => result({ version: store.workspace(owner, workspaceId).version }));
   tool("research_list_write_previews", { title: "Read pending reviews", description: "List this user's unexpired, uncommitted changes in the LinkTrail app.",
