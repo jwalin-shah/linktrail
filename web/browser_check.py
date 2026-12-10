@@ -1,0 +1,336 @@
+"""Exercise bundled MCP App in Chromium against a real LinkTrail MCP server.
+
+Run npm run build first. Then run python3 -m pip install playwright and
+python3 -m playwright install chromium in a Python environment, followed by
+python3 web/browser_check.py. The harness starts a fresh seeded database.
+"""
+import argparse
+import contextlib
+import http.server
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+
+from playwright.sync_api import expect, sync_playwright
+
+PROJECT = Path(__file__).resolve().parents[1]
+JOB = "https://robocurve.org/careers/mts-frontier-robotics-evals/"
+ROBOHARM = "https://robocurve.org/roboharm/"
+
+HOST = """<!doctype html>
+<meta charset="utf-8">
+<title>LinkTrail browser verification host</title>
+<style>html,body,iframe{width:100%;height:100%;border:0;margin:0;display:block}</style>
+<iframe title="LinkTrail" sandbox="allow-scripts allow-same-origin"></iframe>
+<script>
+const widget = document.querySelector("iframe");
+const options = new URLSearchParams(location.search);
+const extensionEnabled = options.get("extensions") !== "0";
+window.contexts = [];
+window.messages = [];
+window.tools = [];
+function respond(id, result) {
+  widget.contentWindow.postMessage({ jsonrpc: "2.0", id, result }, "*");
+}
+function notify(method, params) {
+  widget.contentWindow.postMessage({ jsonrpc: "2.0", method, params }, "*");
+}
+async function tool(name, args = {}) {
+  window.tools.push({ name, args });
+  const resp = await fetch("/mcp", {
+    method: "POST",
+    body: JSON.stringify({ method: "tools/call", params: { name, arguments: args } }),
+  });
+  if (!resp.ok) throw new Error(await resp.text());
+  return resp.json();
+}
+window.runTool = tool;
+window.removeContext = () => notify("ui/notifications/host-context-changed", { "openai/modelContext": null });
+window.addEventListener("message", async ({ source, data }) => {
+  if (source !== widget.contentWindow || data?.jsonrpc !== "2.0") return;
+  const { id, method, params } = data;
+  try {
+    switch (method) {
+      case "ui/initialize":
+        return respond(id, {
+          protocolVersion: params.protocolVersion,
+          hostInfo: { name: "LinkTrail Playwright verification host", version: "1.0.0" },
+          hostCapabilities: {
+            serverTools: {},
+            openLinks: {},
+            message: { text: {} },
+            updateModelContext: { text: {}, structuredContent: {} },
+            ...(extensionEnabled
+              ? { experimental: { "openai/message": {}, "openai/modelContext": {} } }
+              : {}),
+          },
+          hostContext: { theme: options.get("theme") ?? "light", "openai/modelContext": null },
+        });
+      case "ui/notifications/initialized": {
+        const list = await tool("research_list_workspaces");
+        const wanted = options.get("workspace") ?? "Robocurve";
+        const workspaceId = list.structuredContent.workspaces.find((workspace) => workspace.title === wanted)?.id;
+        const result = options.has("preview")
+          ? await tool("research_preview_write", {
+              workspaceId, operation: "save_question", payload: { text: "Can a terminal flag substitute for independent task-state verification?" },
+            })
+          : await tool("research_open_workspace", workspaceId ? { workspaceId } : {});
+        return notify("ui/notifications/tool-result", result);
+      }
+      case "tools/call":
+        return respond(id, await tool(params.name, params.arguments));
+      case "ui/update-model-context": {
+        window.contexts.push(params);
+        const updateId = String(window.contexts.length);
+        respond(id, { _meta: { "openai/modelContext": { updateId } } });
+        if (extensionEnabled) {
+          const context = params.content.length ? { ...params, updateId } : null;
+          notify("ui/notifications/host-context-changed", { "openai/modelContext": context });
+        }
+        break;
+      }
+      case "ui/message":
+        window.messages.push(params);
+        return respond(id, {});
+      case "ui/open-link":
+        return respond(id, {});
+    }
+  } catch (err) {
+    if (id !== undefined) widget.contentWindow.postMessage({
+      jsonrpc: "2.0", id, error: { code: -32000, message: String(err) },
+    }, "*");
+    else console.error(err);
+  }
+});
+widget.src = "/widget";
+</script>
+"""
+
+
+def rpc(port, method, params=None):
+    data = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}).encode()
+    request = urllib.request.Request(f"http://127.0.0.1:{port}/mcp", data=data, headers={
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+    })
+    with urllib.request.urlopen(request, timeout=40) as response:
+        raw = response.read().decode()
+    body = next((line[6:] for line in raw.splitlines() if line.startswith("data: ")), raw)
+    envelope = json.loads(body)
+    assert "error" not in envelope, envelope
+    return envelope["result"]
+
+
+@contextlib.contextmanager
+def fixture():
+    data = tempfile.TemporaryDirectory(prefix="linktrail-browser-")
+    with socket.socket() as available:
+        available.bind(("127.0.0.1", 0))
+        port = available.getsockname()[1]
+    env = {**os.environ, "LINKTRAIL_DB": str(Path(data.name) / "browser.sqlite"), "PORT": str(port)}
+    subprocess.run(["npm", "run", "seed"], cwd=PROJECT, env=env, check=True)
+    # Start Node directly so terminating the child also releases its listening socket.
+    process = subprocess.Popen(["node", "--import", "tsx", "server/http.ts"], cwd=PROJECT, env=env)
+    try:
+        for _ in range(80):
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=0.3):
+                    break
+            except urllib.error.URLError:
+                if process.poll() is not None:
+                    raise RuntimeError("LinkTrail exited before its health check")
+                time.sleep(0.1)
+        else:
+            raise RuntimeError("LinkTrail test server did not become healthy")
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                return
+
+            def payload(self, mime, content):
+                self.send_response(200)
+                self.send_header("Content-Type", mime)
+                self.end_headers()
+                self.wfile.write(content.encode())
+
+            def do_GET(self):
+                if self.path == "/widget":
+                    widget = rpc(port, "resources/read", {"uri": "ui://linktrail/research-v1"})
+                    self.payload("text/html; charset=utf-8", widget["contents"][0]["text"])
+                else:
+                    self.payload("text/html; charset=utf-8", HOST)
+
+            def do_POST(self):
+                content = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                result = rpc(port, content["method"], content["params"])
+                self.payload("application/json", json.dumps(result))
+
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as test_host:
+            thread = threading.Thread(target=test_host.serve_forever, daemon=True)
+            thread.start()
+            try:
+                yield f"http://127.0.0.1:{test_host.server_port}", port
+            finally:
+                test_host.shutdown()
+                thread.join()
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+        data.cleanup()
+
+
+def select_passage(frame):
+    return frame.locator(".article-section p").evaluate_all(
+        """paragraphs => {
+            const walker = document.createTreeWalker(paragraphs.find(p => p.innerText.trim().length > 50), NodeFilter.SHOW_TEXT);
+            let node;
+            while ((node = walker.nextNode()) && node.textContent.trim().length < 40) {}
+            if (!node) throw new Error("No source paragraph available");
+            node.parentElement.scrollIntoView({ block: "center" });
+            const range = new Range();
+            range.setStart(node, 0);
+            range.setEnd(node, Math.min(100, node.length));
+            getSelection().removeAllRanges();
+            getSelection().addRange(range);
+            return range.toString().trim();
+        }"""
+    )
+
+
+def check(base, port, screenshot):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.on("pageerror", lambda error: print(f"Browser error: {error}"))
+        page.goto(base)
+        frame = page.frame_locator("iframe")
+        expect(frame.get_by_role("heading", name="Robocurve", exact=True)).to_be_visible(timeout=20_000)
+
+        frame.get_by_role("button", name="New workspace").click()
+        frame.get_by_label("Title", exact=True).fill("Browser verification")
+        frame.get_by_role("button", name="Review workspace").click()
+        expect(frame.get_by_role("dialog", name="Review change")).to_be_visible()
+        frame.get_by_role("button", name="Confirm", exact=True).click()
+        expect(frame.get_by_role("heading", name="Browser verification", exact=True)).to_be_visible()
+        frame.get_by_role("button", name="Robocurve", exact=False).first.click()
+        expect(frame.get_by_role("heading", name="Robocurve", exact=True)).to_be_visible()
+
+        frame.get_by_label("Source URL").fill(JOB)
+        frame.get_by_role("button", name="Import", exact=False).click()
+        title = frame.get_by_role("heading", level=1)
+        expect(title).to_contain_text("Frontier Robotics", timeout=30_000)
+        assert frame.locator(".linked-sources button").count() > 0
+        child = frame.locator(".linked-sources button").filter(has_text="RoboHarm")
+        child.first.click()
+        expect(title).to_contain_text("RoboHarm", timeout=30_000)
+        expect(frame.get_by_role("button", name="Previous source")).to_be_enabled()
+        frame.get_by_role("button", name="Previous source").click()
+        expect(title).to_contain_text("Frontier Robotics")
+        frame.get_by_role("button", name="Next source").click()
+        expect(title).to_contain_text("RoboHarm")
+        print("PASS workspace creation, real job import, outbound link, back/forward")
+
+        exact = select_passage(frame)
+        expect(frame.get_by_role("region", name="Selected passage actions")).to_be_visible()
+        page.wait_for_function("window.contexts.length > 0")
+        context = page.evaluate("window.contexts.at(-1).structuredContent")
+        assert context["passage"] == exact and context["originalUrl"] == "https://roboharm.ai/" and context["canonicalUrl"] == ROBOHARM and context["sectionId"] and context["version"]
+        assert context["workspaceId"] and context["sourceId"] and len(context["surroundingContext"]) <= len(exact) + 480
+        assert page.evaluate("window.messages.length") == 0
+
+        frame.get_by_role("button", name="Explain this").click()
+        page.wait_for_function("window.messages.length === 1")
+        draft = page.evaluate("window.messages[0]")
+        assert draft["role"] == "user" and draft["_meta"]["openai/message"] == {"target": "active", "send": False}
+        page.evaluate("window.removeContext()")
+        expect(frame.get_by_role("region", name="Selected passage actions")).to_have_count(0)
+        exact = select_passage(frame)
+        expect(frame.get_by_role("region", name="Selected passage actions")).to_be_visible()
+        frame.get_by_role("button", name="Clear selection").click()
+        page.wait_for_function("window.contexts.at(-1).content.length === 0")
+        print("PASS selection context, explicit editable message, host removal, and app clearing")
+
+        exact = select_passage(frame)
+        frame.get_by_role("button", name="Save highlight").click()
+        expect(frame.get_by_role("dialog", name="Review change")).to_contain_text(exact)
+        frame.get_by_role("button", name="Cancel").click()
+        frame.get_by_role("button", name="Updates").click()
+        expect(frame.locator(".view-panel .card")).to_have_count(0)
+        frame.get_by_role("button", name="Read", exact=True).click()
+        exact = select_passage(frame)
+        frame.get_by_role("button", name="Save highlight").click()
+        frame.get_by_role("button", name="Confirm", exact=True).click()
+        frame.get_by_role("button", name="Updates").click()
+        expect(frame.locator(".view-panel .card")).to_have_count(1)
+        expect(frame.locator(".view-panel .card")).to_contain_text(exact)
+
+        frame.get_by_role("button", name="Connections", exact=True).click()
+        expect(frame.get_by_text("XDOF", exact=True).last).to_be_visible(timeout=15_000)
+        expect(frame.get_by_role("button", name="Practice the interview question")).to_be_visible()
+        if screenshot:
+            page.screenshot(path=str(screenshot))
+        frame.get_by_role("button", name="Save a hypothesis").click()
+        frame.get_by_role("button", name="Review hypothesis").click()
+        frame.get_by_role("button", name="Confirm", exact=True).click()
+        frame.get_by_role("button", name="Practice the interview question").click()
+        expect(frame.get_by_role("button", name="Get feedback in ChatGPT")).to_be_disabled()
+        frame.get_by_label("Your independent answer").fill("Compare an independent external task-state signal against the model's terminal decision.")
+        frame.get_by_role("button", name="Save answer").click()
+        frame.get_by_role("button", name="Confirm", exact=True).click()
+        frame.get_by_role("button", name="Updates").click()
+        expect(frame.locator(".view-panel .card")).to_have_count(3)
+        reading = rpc(port, "tools/call", {"name": "research_get_workspace", "arguments": {"workspaceId": context["workspaceId"]}})
+        kinds = {entry["kind"] for entry in reading["structuredContent"]["entries"]}
+        assert kinds == {"highlight", "hypothesis", "learning_attempt"}, kinds
+        print("PASS canceled write, saved highlight, XDOF evidence, hypothesis, independent practice, backend persistence")
+
+        frame.get_by_role("button", name="Read", exact=True).click()
+        frame.get_by_text("Reading progress", exact=True).click()
+        frame.get_by_role("button", name="Enable", exact=True).click()
+        expect(frame.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+        frame.get_by_role("button", name="Previous source").click()
+        page.wait_for_function("window.tools.some(call => call.name === 'research_set_reading' && call.args.action === 'save')")
+        page.reload()
+        expect(title).to_contain_text("RoboHarm", timeout=20_000)
+        frame.get_by_text("Reading progress", exact=True).click()
+        frame.get_by_role("button", name="Pause", exact=True).click()
+        expect(frame.get_by_role("button", name="Enable", exact=True)).to_be_visible()
+        frame.get_by_role("button", name="Delete progress").click()
+        expect(frame.get_by_role("button", name="Delete progress")).to_have_count(0)
+        print("PASS opt-in progress, reopening at saved source, pause, and delete")
+
+        page.goto(f"{base}/?preview=1")
+        expect(frame.get_by_role("dialog", name="Review change")).to_contain_text("terminal flag")
+        frame.get_by_role("button", name="Confirm", exact=True).click()
+        frame.get_by_role("button", name="Updates").click()
+        expect(frame.locator(".view-panel .card")).to_have_count(4)
+        print("PASS model-initiated preview and explicit confirmation")
+
+        page.set_viewport_size({"width": 390, "height": 740})
+        page.goto(f"{base}/?workspace=XDOF&extensions=0&theme=dark")
+        expect(title).to_be_visible(timeout=20_000)
+        expect(frame.locator("html")).to_have_attribute("data-theme", "dark")
+        expect(frame.get_by_role("button", name="Show workspace navigation")).to_be_visible()
+        select_passage(frame)
+        frame.get_by_role("button", name="Explain this").click()
+        page.wait_for_function("window.messages.length === 1")
+        assert page.evaluate("window.messages[0]._meta === undefined")
+        print("PASS mobile layout, host theme, standard MCP message fallback")
+        browser.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--screenshot", type=Path, help="Optional path for a PNG browser capture")
+    options = parser.parse_args()
+    if not (PROJECT / "dist" / "index.html").exists():
+        parser.error("Run npm run build first")
+    with fixture() as (base, port):
+        check(base, port, options.screenshot)

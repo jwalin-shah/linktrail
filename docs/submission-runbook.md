@@ -9,9 +9,7 @@ The Cerebral Valley deadline is **4 p.m. Pacific on December 10, 2026**. The ent
 | Team name | LinkTrail, proposed |
 | Registered team member shown in the form | Jwalin Shah. Confirm the complete roster before submission. |
 | Project name | LinkTrail |
-| Codex chat ID | `01a2613f-5021-7b31-8e8b-3777aef2e7e7` |
-| Planning ChatGPT chat ID | `6b1ae13c-ce5c-83e8-9b4a-3476b90ad17b` |
-| Live demo ChatGPT chat ID | Add the actual ID after the demo. |
+| Codex/ChatGPT thread IDs | [Copy-ready verified IDs](THREAD-IDS.md). Add the live demo ID after the native run. |
 | Specialty selections | Best Plugin Extension once the native panel is verified. Best Use of MCP Spec is a secondary fit if the demo shows a specific call and safe retry behavior. |
 | Upload and recording evidence | Record the verified Platform draft identity and the actual 60-second recording after completing those steps. |
 

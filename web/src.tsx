@@ -1,0 +1,716 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { MouseEvent } from "react";
+import { createRoot } from "react-dom/client";
+import { askChat, call, connect, getSource, openOriginal, updateSelection } from "./bridge.js";
+import type { Connection, Entry, Evidence, Passage, PreviewData, Reading, Section, Source, SourceLink, WorkspaceState } from "./types.js";
+import "./style.css";
+
+type View = "Read" | "Connections" | "Learn" | "Practice" | "Updates";
+type Cursor = { workspaceId: string; sourceId: string; version?: string; sectionId?: string; position?: number };
+type Preview = PreviewData & { after: (result: CommitResult) => Promise<void> };
+type CommitResult = { workspaceId: string; sourceId?: string; version?: string; entryId?: string };
+type WritePayload = Record<string, unknown>;
+
+const initial: WorkspaceState = { workspace: null, workspaces: [], sources: [], relationships: [], entries: [], reading: null };
+const views: View[] = ["Read", "Connections", "Learn", "Practice", "Updates"];
+const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
+const messageText = (error: unknown) => error instanceof Error ? error.message : String(error);
+const domain = (url: string) => {
+  try { return new URL(url).hostname.replace(/^www\./, ""); }
+  catch { return ""; }
+};
+
+const learningModes = [
+  ["Short explanation", "Explain briefly in plain language, then stop for my questions."],
+  ["Step-by-step", "Walk me through this one step at a time. Start with the first step and pause."],
+  ["Original passage", "Explain the original wording and verify any quotation against the source."],
+  ["Technical details", "Explain the technical details and identify the prerequisite concepts."],
+  ["Diagram", "Show the mechanism with a small interactive diagram if available, or a simple diagram."],
+  ["Related research", "Find related research, cite each source, and identify which links are inferred."],
+  ["Design an experiment", "Propose a controlled experiment, including a baseline, outcome measure, and failure criteria."],
+] as const;
+
+function selectionFrom(source: Source, reader: HTMLElement): Passage | null {
+  const selected = window.getSelection();
+  if (!selected || selected.isCollapsed || selected.rangeCount !== 1) return null;
+  const range = selected.getRangeAt(0);
+  const element = (node: Node) => (node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement);
+  const start = element(range.startContainer)?.closest<HTMLElement>("[data-source-section]");
+  const end = element(range.endContainer)?.closest<HTMLElement>("[data-source-section]");
+  if (!start || start !== end || !reader.contains(start)) return null;
+  const section = source.sections.find((item) => item.id === start.dataset.sourceSection);
+  if (!section) return null;
+  const passage = selected.toString().trim();
+  if (!passage || passage.length > 2_000) return null;
+  const sectionText = normalize(section.text);
+  const normalizedPassage = normalize(passage);
+  const at = sectionText.indexOf(normalizedPassage);
+  if (at < 0) return null;
+  const surroundingContext = sectionText.slice(Math.max(0, at - 240), at + normalizedPassage.length + 240);
+  return {
+    workspaceId: source.workspaceId,
+    sourceId: source.id,
+    version: source.version,
+    originalUrl: source.originalUrl,
+    canonicalUrl: source.canonicalUrl,
+    sectionId: section.id,
+    section: section.heading,
+    passage,
+    surroundingContext,
+  };
+}
+
+function LinkTrail() {
+  const [state, setState] = useState(initial);
+  const [source, setSource] = useState<Source | null>(null);
+  const [view, setView] = useState<View>("Read");
+  const [sidebar, setSidebar] = useState(() => window.innerWidth > 560);
+  const [connectionStatus, setConnectionStatus] = useState<"connecting" | "ready" | "failed">("connecting");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [url, setUrl] = useState("");
+  const [createForm, setCreateForm] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newObjective, setNewObjective] = useState("");
+  const [selection, setSelection] = useState<Passage | null>(null);
+  const selectionRef = useRef<Passage | null>(null);
+  const [sectionId, setSectionId] = useState<string>();
+  const [connections, setConnections] = useState<Connection[] | null>(null);
+  const [preview, setPreview] = useState<Preview>();
+  const [history, setHistory] = useState<{ locations: Cursor[]; index: number }>({ locations: [], index: -1 });
+  const [objective, setObjective] = useState("");
+  const [note, setNote] = useState("");
+  const [finding, setFinding] = useState<Connection | null>(null);
+  const [prompt, setPrompt] = useState("");
+  const [answer, setAnswer] = useState("");
+  const reader = useRef<HTMLElement>(null);
+  const navigation = useRef(0);
+  const contextActive = useRef(false);
+  const readTimer = useRef<{ clock: number; sourceId: string; seconds: number } | null>(null);
+  const readingSection = useRef<string | undefined>(undefined);
+  const lastActivity = useRef(0);
+  const existingWorkspace = state.workspace?.id;
+  readingSection.current = sectionId;
+
+  const clearSelection = useCallback((fromHost = false) => {
+    if (!selectionRef.current && !contextActive.current) return;
+    selectionRef.current = null;
+    setSelection(null);
+    const nativeSelection = window.getSelection();
+    if (nativeSelection?.anchorNode && reader.current?.contains(nativeSelection.anchorNode)) nativeSelection.removeAllRanges();
+    if (!fromHost) void updateSelection(null).catch((cause: unknown) => setError(messageText(cause)));
+    contextActive.current = false;
+  }, []);
+
+  const showSection = useCallback((id?: string, position?: number) => {
+    requestAnimationFrame(() => {
+      const container = reader.current;
+      if (!container) return;
+      if (position !== undefined && position > 0) {
+        container.scrollTo({ top: (container.scrollHeight - container.clientHeight) * Math.min(1, position) });
+        return;
+      }
+      if (id) document.getElementById(`reader-${id}`)?.scrollIntoView({ block: "start" });
+      else container.scrollTop = 0;
+    });
+  }, []);
+
+  const refresh = useCallback(async (workspaceId: string) => {
+    const result = await call<WorkspaceState>("research_get_workspace", { workspaceId });
+    setState(result.data);
+    return result.data;
+  }, []);
+
+  const openSource = useCallback(async (cursor: Cursor, mode: "push" | "reset" | number = "push") => {
+    const request = ++navigation.current;
+    clearSelection();
+    setBusy("Opening source…");
+    setError("");
+    setConnections(null);
+    try {
+      const loaded = await getSource(cursor.workspaceId, cursor.sourceId, cursor.version);
+      if (request !== navigation.current) return;
+      setSource(loaded);
+      setView("Read");
+      setSectionId(cursor.sectionId ?? loaded.sections[0]?.id);
+      setHistory((trail) => {
+        if (typeof mode === "number") return { ...trail, index: mode };
+        const final = { ...cursor, version: loaded.version };
+        if (mode === "reset") return { locations: [final], index: 0 };
+        const current = trail.locations[trail.index];
+        if (current?.sourceId === final.sourceId && current.version === final.version) return trail;
+        const locations = [...trail.locations.slice(0, trail.index + 1), final];
+        return { locations, index: locations.length - 1 };
+      });
+      showSection(cursor.sectionId, cursor.position);
+    } catch (cause) {
+      if (request === navigation.current) setError(messageText(cause));
+    } finally {
+      if (request === navigation.current) setBusy("");
+    }
+  }, [clearSelection, showSection]);
+
+  const acceptWorkspace = useCallback((workspace: WorkspaceState, chosenSourceId?: string) => {
+    navigation.current++;
+    clearSelection();
+    setBusy("");
+    setState(workspace);
+    setSource(null);
+    setView("Read");
+    setSectionId(undefined);
+    setConnections(null);
+    setHistory({ locations: [], index: -1 });
+    const id = workspace.workspace?.id;
+    if (!id) return;
+    const resume = workspace.reading?.enabled ? workspace.reading : null;
+    const first = chosenSourceId ?? workspace.openSourceId ?? resume?.sourceId ?? workspace.sources[0]?.id;
+    if (!first) return;
+    const useResume = first === resume?.sourceId;
+    void openSource({
+      workspaceId: id,
+      sourceId: first,
+      ...(useResume ? { version: resume?.version, sectionId: resume?.sectionId, position: resume?.position } : {}),
+    }, "reset");
+  }, [clearSelection, openSource]);
+
+  const switchWorkspace = useCallback(async (workspaceId: string, sourceId?: string) => {
+    const request = ++navigation.current;
+    setBusy("Opening workspace…");
+    setError("");
+    try {
+      const result = await call<WorkspaceState>("research_get_workspace", { workspaceId });
+      if (request === navigation.current) acceptWorkspace(result.data, sourceId);
+    } catch (cause) {
+      if (request === navigation.current) {
+        setError(messageText(cause));
+        setBusy("");
+      }
+    }
+  }, [acceptWorkspace]);
+
+  useEffect(() => {
+    function onDeepLink(path: string) {
+      const match = /^\/workspaces\/([^/?]+)(?:\/sources\/([^/?]+))?$/.exec(path);
+      if (!match) return;
+      try { void switchWorkspace(decodeURIComponent(match[1]), match[2] ? decodeURIComponent(match[2]) : undefined); }
+      catch { setError("This LinkTrail link is invalid."); }
+    }
+    function onPreview(change: PreviewData) {
+      setPreview({
+        ...change,
+        after: async (result) => {
+          await switchWorkspace(result.workspaceId, result.sourceId);
+          setNotice("Saved to this workspace.");
+        },
+      });
+    }
+    void connect(acceptWorkspace, () => clearSelection(true), onPreview, onDeepLink, setError).then(
+      () => setConnectionStatus("ready"),
+      (cause: unknown) => {
+        setConnectionStatus("failed");
+        setError(messageText(cause));
+      },
+    );
+  }, [acceptWorkspace, clearSelection, switchWorkspace]);
+
+  useEffect(() => {
+    if (!source || view !== "Read") return;
+    let delay: number | undefined;
+    function onChange() {
+      window.clearTimeout(delay);
+      delay = window.setTimeout(() => {
+        if (!source || !reader.current) return;
+        const next = selectionFrom(source, reader.current);
+        const previous = selectionRef.current;
+        if (next?.passage === previous?.passage && next?.sectionId === previous?.sectionId) return;
+        if (!next) {
+          if (previous) clearSelection();
+          return;
+        }
+        selectionRef.current = next;
+        setSelection(next);
+        contextActive.current = true;
+        void updateSelection(next).catch((cause: unknown) => setError(messageText(cause)));
+      }, 120);
+    }
+    document.addEventListener("selectionchange", onChange);
+    return () => {
+      window.clearTimeout(delay);
+      document.removeEventListener("selectionchange", onChange);
+    };
+  }, [clearSelection, source, view]);
+
+  const saveProgress = useCallback(async (section?: string) => {
+    const container = reader.current;
+    const timer = readTimer.current;
+    if (!state.reading?.enabled || !source || !timer || !container || timer.sourceId !== source.id) return;
+    const position = container.scrollTop / Math.max(1, container.scrollHeight - container.clientHeight);
+    const activeSeconds = Math.min(60, Math.floor(timer.seconds));
+    timer.seconds -= activeSeconds;
+    try {
+      await call("research_set_reading", {
+        workspaceId: source.workspaceId,
+        action: "save",
+        sourceId: source.id,
+        version: source.version,
+        sectionId: section,
+        position: Math.min(1, Math.max(0, position)),
+        activeSeconds,
+      });
+    } catch (cause) {
+      setError(messageText(cause));
+    }
+  }, [source, state.reading?.enabled]);
+
+  useEffect(() => {
+    if (!state.reading?.enabled || !source || view !== "Read") return;
+    if (readTimer.current?.sourceId !== source.id) {
+      readTimer.current = { clock: performance.now(), sourceId: source.id, seconds: 0 };
+    }
+    lastActivity.current = performance.now();
+    const timer = window.setInterval(() => {
+      const reading = readTimer.current;
+      if (!reading) return;
+      const now = performance.now();
+      if (!document.hidden && document.hasFocus() && now - lastActivity.current < 60_000) {
+        reading.seconds += Math.min(2, (now - reading.clock) / 1_000);
+      }
+      reading.clock = now;
+    }, 1_000);
+    const checkpoint = window.setInterval(() => {
+      if (!document.hidden) void saveProgress(readingSection.current);
+    }, 12_000);
+    return () => {
+      window.clearInterval(timer);
+      window.clearInterval(checkpoint);
+    };
+  }, [source, state.reading?.enabled, view, saveProgress]);
+
+  async function setTracking(action: "enable" | "pause" | "delete") {
+    if (!existingWorkspace) return;
+    await perform("Updating reading preferences…", async () => {
+      const result = await call<{ reading: Reading | null }>("research_set_reading", { workspaceId: existingWorkspace, action });
+      if (action !== "enable") readTimer.current = null;
+      setState((previous) => ({ ...previous, reading: result.data.reading }));
+      setNotice(action === "delete" ? "Reading progress deleted." : action === "pause" ? "Reading progress paused." : "Reading progress enabled.");
+    });
+  }
+
+  function onScroll() {
+    lastActivity.current = performance.now();
+    const viewport = reader.current;
+    if (!viewport) return;
+    const edge = viewport.getBoundingClientRect().top + 88;
+    const shown = [...viewport.querySelectorAll<HTMLElement>("[data-source-section]")]
+      .find((section) => section.getBoundingClientRect().bottom > edge);
+    if (shown?.dataset.sourceSection) setSectionId(shown.dataset.sourceSection);
+  }
+
+  async function perform(label: string, action: () => Promise<void>) {
+    setBusy(label);
+    setError("");
+    setNotice("");
+    try { await action(); }
+    catch (cause) { setError(messageText(cause)); }
+    finally { setBusy(""); }
+  }
+
+  async function prepareWrite(operation: string, payload: WritePayload, immediate = false) {
+    await perform("Preparing change…", async () => {
+      const result = await call<PreviewData>("research_preview_write", {
+        ...(existingWorkspace && operation !== "create_workspace" ? { workspaceId: existingWorkspace } : {}),
+        operation,
+        payload,
+      });
+      const change: Preview = {
+        ...result.data,
+        after: async (committed) => {
+          if (operation === "create_workspace") {
+            setCreateForm(false);
+            setNewTitle("");
+            setNewObjective("");
+            await switchWorkspace(committed.workspaceId);
+            return;
+          }
+          await refresh(committed.workspaceId);
+          if (committed.sourceId && (operation === "import_source" || operation === "follow_link")) {
+            setUrl("");
+            await openSource({ workspaceId: committed.workspaceId, sourceId: committed.sourceId });
+          } else {
+            setNotice("Saved to this workspace.");
+            setFinding(null);
+            setNote("");
+          }
+        },
+      };
+      if (immediate) {
+        try { await commit(change); }
+        catch (cause) {
+          setPreview(change);
+          throw cause;
+        }
+      } else {
+        setPreview(change);
+      }
+    });
+  }
+
+  async function commit(change: Preview) {
+    const result = await call<CommitResult>("research_commit_write", { token: change.token });
+    setPreview(undefined);
+    await change.after(result.data);
+  }
+
+  function follow(link: SourceLink) {
+    if (!source || busy) return;
+    void saveProgress(sectionId);
+    const known = state.relationships.find((edge) => edge.sourceId === source.id && edge.version === source.version && edge.linkId === link.id);
+    if (known) {
+      void openSource({ workspaceId: source.workspaceId, sourceId: known.targetId });
+      return;
+    }
+    void prepareWrite("follow_link", { sourceId: source.id, version: source.version, linkId: link.id }, true);
+  }
+
+  function routeArticleClick(event: MouseEvent<HTMLElement>) {
+    if (!(event.target instanceof Element) || !source) return;
+    const anchor = event.target.closest<HTMLAnchorElement>("a");
+    if (!anchor) return;
+    event.preventDefault();
+    const href = anchor.getAttribute("href");
+    if (!href) return;
+    if (href.startsWith("#")) {
+      let fragment = href.slice(1);
+      try { fragment = decodeURIComponent(fragment); } catch { /* Original fragment was already decoded. */ }
+      const target = source.sections.find((section) => section.anchor === fragment || section.id === fragment);
+      if (target) showSection(target.id);
+      else void showOriginal(new URL(href, source.originalUrl).href);
+      return;
+    }
+    const link = source.links.find((item) => item.id === anchor.dataset.linkId);
+    if (link) follow(link);
+    else void showOriginal(href);
+  }
+
+  async function showOriginal(href: string) {
+    try { await openOriginal(href); }
+    catch (cause) { setError(messageText(cause)); }
+  }
+
+  function chooseView(next: View) {
+    if (next !== "Read") void saveProgress(sectionId);
+    setView(next);
+    if (next !== "Read") clearSelection();
+    if (next === "Connections" && source && !connections) {
+      void perform("Finding related evidence…", async () => {
+        const result = await call<{ connections: Connection[] }>("research_connections", {
+          workspaceId: source.workspaceId,
+          sourceId: source.id,
+          version: source.version,
+        });
+        setConnections(result.data.connections);
+      });
+    }
+  }
+
+  function startPractice(question: string) {
+    setPrompt(question);
+    setAnswer("");
+    chooseView("Practice");
+  }
+
+  async function ask(text: string, passage?: Passage) {
+    await perform("Opening ChatGPT…", async () => setNotice(await askChat(text, passage)));
+  }
+
+  function sourcePrompt(instruction: string, question = objective) {
+    return [
+      question.trim() ? `My research question: ${question.trim()}` : "",
+      source ? `Use LinkTrail workspace ${source.workspaceId}, source ${source.id}, version ${source.version}, and cite ${source.originalUrl}.` : "",
+      instruction,
+    ].filter(Boolean).join("\n\n");
+  }
+
+  function visitEvidence(evidence: Evidence) {
+    void saveProgress(sectionId);
+    if (evidence.workspaceId === existingWorkspace) {
+      void openSource(evidence);
+    } else {
+      void perform("Opening supporting source…", async () => {
+        const workspace = await call<WorkspaceState>("research_get_workspace", { workspaceId: evidence.workspaceId });
+        setState(workspace.data);
+        await openSource(evidence, "reset");
+      });
+    }
+  }
+
+  function moveHistory(index: number) {
+    if (index < 0 || index >= history.locations.length) return;
+    void saveProgress(sectionId);
+    const next = history.locations[index];
+    void openSource(next, index);
+  }
+
+  const isReady = connectionStatus === "ready";
+  const globalDisabled = Boolean(busy) || !isReady;
+  const currentSection = source?.sections.find((section) => section.id === sectionId);
+  const evidenceQuestion = connections?.[0]?.question;
+
+  function importSource() {
+    const value = url.trim();
+    if (!existingWorkspace || globalDisabled || !value) return;
+    try {
+      if (!["https:", "http:"].includes(new URL(value).protocol)) throw new Error();
+    } catch {
+      setError("Enter a complete HTTP or HTTPS source URL.");
+      return;
+    }
+    void prepareWrite("import_source", { url: value }, true);
+  }
+  function reviewWorkspace() {
+    const title = newTitle.trim();
+    const objective = newObjective.trim();
+    if (!title || globalDisabled) return;
+    void prepareWrite("create_workspace", { title, ...(objective ? { objective } : {}) });
+  }
+
+  return <div className={`app-shell${sidebar ? "" : " sidebar-closed"}`}>
+    <header className="masthead">
+      <div className="brand"><span className="brandmark" aria-hidden="true"><i /><i /><i /></span><span>LinkTrail</span></div>
+      <button type="button" className="icon-button sidebar-toggle" aria-label={sidebar ? "Hide workspace navigation" : "Show workspace navigation"} aria-expanded={sidebar} onClick={() => setSidebar(!sidebar)}>☰</button>
+      <div className="url-bar" role="search" aria-label="Import a source">
+        <label htmlFor="source-url" className="sr-only">Source URL</label>
+        <input id="source-url" type="url" placeholder="Paste a source URL" value={url} onChange={(event) => setUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") importSource(); }} disabled={!existingWorkspace || globalDisabled} />
+        <button type="button" className="button-primary" disabled={!url.trim() || !existingWorkspace || globalDisabled} onClick={importSource}>Import<span className="forward" aria-hidden="true"> ↗</span></button>
+      </div>
+    </header>
+    <aside className="workspace-panel" aria-label="Workspaces" inert={!sidebar}>
+      <div className="panel-header"><h2>Workspaces</h2><button type="button" className="icon-button" aria-label="New workspace" onClick={() => setCreateForm(true)} disabled={globalDisabled}>+</button></div>
+      <nav className="workspace-list">
+        {state.workspaces.map((workspace) => <button key={workspace.id} className={workspace.id === existingWorkspace ? "current" : ""} aria-current={workspace.id === existingWorkspace ? "page" : undefined} type="button" onClick={() => {
+          void saveProgress(sectionId);
+          void switchWorkspace(workspace.id);
+        }} disabled={globalDisabled}><span aria-hidden="true">◌</span>{workspace.title}</button>)}
+      </nav>
+      {state.workspace && <nav className="source-list" aria-label="Workspace sources">
+        <div className="panel-header"><h2>Sources</h2><span>{state.sources.length}</span></div>
+        {state.sources.map((item) => {
+          const branched = state.relationships.some((edge) => edge.targetId === item.id);
+          return <button type="button" key={item.id} aria-current={item.id === source?.id ? "page" : undefined} className={item.id === source?.id ? "current" : ""} onClick={() => {
+            void saveProgress(sectionId);
+            void openSource({ workspaceId: item.workspaceId, sourceId: item.id });
+          }} disabled={globalDisabled}><span aria-hidden="true">{branched ? "↳" : "▤"}</span><span>{item.title}</span></button>;
+        })}
+      </nav>}
+      {state.workspace && <details className="tracking">
+        <summary>Reading progress</summary>
+        <p>{state.reading?.enabled ? "Saving your position and approximate active time." : "Off. Enable to resume from your last reading position."}</p>
+        <button type="button" className="button-secondary compact" disabled={globalDisabled} onClick={() => void setTracking(state.reading?.enabled ? "pause" : "enable")}>{state.reading?.enabled ? "Pause" : "Enable"}</button>
+        {state.reading && <button type="button" className="button-plain compact" disabled={globalDisabled} onClick={() => void setTracking("delete")}>Delete progress</button>}
+      </details>}
+    </aside>
+
+    <main className="main-panel">
+      <div className="toolbar">
+        <div className="history" aria-label="Source history">
+          <button className="icon-button" type="button" aria-label="Previous source" disabled={history.index <= 0 || globalDisabled} onClick={() => moveHistory(history.index - 1)}>←</button>
+          <button className="icon-button" type="button" aria-label="Next source" disabled={history.index >= history.locations.length - 1 || globalDisabled} onClick={() => moveHistory(history.index + 1)}>→</button>
+        </div>
+        <nav aria-label="Workspace view" className="tabs">
+          {views.map((item) => <button type="button" key={item} aria-current={item === view ? "page" : undefined} className={item === view ? "active" : ""} disabled={!state.workspace || globalDisabled} onClick={() => chooseView(item)}>{item}</button>)}
+        </nav>
+      </div>
+
+      {(busy || error || notice) && <div className={`banner ${error ? "error" : ""}`} role={error ? "alert" : "status"}>
+        <span>{error || busy || notice}</span>
+        {!busy && <button className="icon-button compact" type="button" aria-label="Dismiss message" onClick={() => { setError(""); setNotice(""); }}>×</button>}
+      </div>}
+
+      {view === "Read" && <div className="reading-layout">
+        <article ref={reader} className="reader" aria-label={source?.title ?? "Reader"} onScroll={onScroll} onPointerDown={() => { lastActivity.current = performance.now(); }} onKeyDown={() => { lastActivity.current = performance.now(); }}>
+          {source ? <>
+            <div className="source-header">
+              <div className="source-kicker"><span>{domain(source.originalUrl)}</span><span className="separator" aria-hidden="true">·</span><span>{source.type.replaceAll("_", " ")}</span></div>
+              <h1>{source.title}</h1>
+              <div className="source-meta">
+                {source.author && <span>{source.author}</span>}
+                <span>{source.status === "ready" || source.status === "retrieved" ? "Retrieved" : source.status.replaceAll("_", " ")}</span>
+                {source.retrievedAt && <time dateTime={source.retrievedAt}>{new Date(source.retrievedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</time>}
+                <a href={source.originalUrl} target="_blank" rel="noopener noreferrer" onClick={(event) => { event.preventDefault(); void showOriginal(source.originalUrl); }}>Original <span aria-hidden="true">↗</span></a>
+              </div>
+              {source.message && <p className="retrieval-message">{source.message}</p>}
+              {source.sections.length === 0 && !source.message && <p className="retrieval-message">Open the original source to continue reading.</p>}
+            </div>
+            <div className="source-text" onClick={routeArticleClick}>
+              {source.sections.map((section) => <SourceSection key={section.id} section={section} />)}
+            </div>
+          </> : <div className="empty-state">
+            <h1>{state.workspace?.title ?? "Follow ideas, not tabs."}</h1>
+            {state.workspace?.objective && <p>{state.workspace.objective}</p>}
+            {connectionStatus === "connecting" && <p>Connecting to the research workspace…</p>}
+            {connectionStatus === "failed" && <p>Open LinkTrail from a connected ChatGPT thread.</p>}
+            {connectionStatus === "ready" && (state.workspace
+              ? <p>Import a source URL to begin reading.</p>
+              : <button type="button" className="button-primary" onClick={() => setCreateForm(true)}>Create a workspace</button>)}
+          </div>}
+        </article>
+        {source && <aside className="research-shelf" aria-label="Source navigation">
+          {source.sections.length > 0 && <div className="shelf-heading"><h2>On this page</h2>
+            <nav className="page-toc" aria-label="Sections">{source.sections.map((section) => <button key={section.id} type="button" className={section.id === sectionId ? "active-section" : ""} onClick={() => showSection(section.id)}>{section.heading || "Overview"}</button>)}</nav>
+          </div>}
+          {source.links.length > 0 && <div className="shelf-heading"><h2>Linked sources</h2>
+            <div className="linked-sources">{[...source.links].sort((a, b) => Number(b.sectionId === sectionId) - Number(a.sectionId === sectionId)).map((link) => <button title={link.context} type="button" key={link.id} disabled={globalDisabled} onClick={() => follow(link)}>
+              <span>{link.label || domain(link.url)}</span><small>{domain(link.url)}{link.type === "citation" ? " · Citation" : ""}</small>
+            </button>)}</div>
+          </div>}
+        </aside>}
+      </div>}
+
+      {view === "Connections" && <div className="view-panel">
+        <h1>Research connections</h1>
+        {!source && <p>Open a source to look for evidence in your workspaces.</p>}
+        {source && connections?.length === 0 && <p>No source-backed connections found for this source.</p>}
+        {connections?.map((connection) => <section className="card" key={connection.title}>
+          <p className="kind">Research hypothesis</p><h2>{connection.title}</h2><p>{connection.why}</p>
+          <div className="evidence-list">{connection.evidence.map((item) => <div className="evidence" key={`${item.sourceId}-${item.sectionId}`}>
+            <button className="text-link" type="button" onClick={() => visitEvidence(item)}>{item.title ?? item.sourceId} <span aria-hidden="true">↗</span></button>
+            {item.workspaceTitle && <small>{item.workspaceTitle}</small>}
+            <blockquote>{item.passage}</blockquote>
+          </div>)}</div>
+          <div className="button-row">
+            <button className="button-primary" type="button" onClick={() => startPractice(connection.question)}>Practice the interview question</button>
+            <button className="button-secondary" type="button" onClick={() => { setFinding(connection); setNote(connection.why); }}>Save a hypothesis</button>
+          </div>
+        </section>)}
+      </div>}
+
+      {view === "Learn" && <div className="view-panel">
+        <h1>Learn</h1>
+        <label htmlFor="learn-objective">What would you like to understand?</label>
+        <textarea id="learn-objective" rows={3} value={objective} onChange={(event) => setObjective(event.target.value)} />
+        <div className="button-row">{learningModes.map(([label, instruction]) => <button type="button" className="button-secondary" disabled={globalDisabled || (!objective.trim() && !source)} key={label} onClick={() => void ask(sourcePrompt(instruction))}>{label}</button>)}
+          <button type="button" className="button-secondary" disabled={globalDisabled || !objective.trim()} onClick={() => void prepareWrite("save_question", {
+            text: objective.trim(),
+            ...(source && currentSection ? { sourceId: source.id, version: source.version, sectionId: currentSection.id } : {}),
+          })}>Save question</button>
+        </div>
+      </div>}
+
+      {view === "Practice" && <div className="view-panel">
+        <h1>Interview practice</h1>
+        <label htmlFor="practice-prompt">Practice question</label>
+        <textarea id="practice-prompt" rows={3} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
+        {!prompt && evidenceQuestion && <button className="text-link" type="button" onClick={() => setPrompt(evidenceQuestion)}>Use a question from my research</button>}
+        {!prompt && source && <button className="text-link" type="button" disabled={globalDisabled} onClick={() => void ask(sourcePrompt("Ask me one role-specific interview question grounded in this source. Wait for my independent answer before supplying feedback or an explanation."))}>Ask ChatGPT for a practice question</button>}
+        <label htmlFor="practice-answer">Your independent answer</label>
+        <textarea id="practice-answer" rows={5} value={answer} onChange={(event) => setAnswer(event.target.value)} />
+        <div className="button-row">
+          <button type="button" className="button-primary" disabled={!answer.trim() || !prompt.trim() || globalDisabled} onClick={() => void ask(sourcePrompt(`Assess my independent answer against the source. Identify demonstrated understanding and gaps, then give an explanation.\n\nMy answer: ${answer.trim()}`, prompt))}>Get feedback in ChatGPT</button>
+          <button type="button" className="button-secondary" disabled={!answer.trim() || !prompt.trim() || globalDisabled} onClick={() => void prepareWrite("save_learning_attempt", { text: prompt.trim(), answer: answer.trim() })}>Save answer</button>
+        </div>
+      </div>}
+
+      {view === "Updates" && <div className="view-panel">
+        <div className="view-heading"><h1>Research updates</h1>{existingWorkspace && <button type="button" className="button-secondary" disabled={globalDisabled} onClick={() => void perform("Refreshing workspace…", async () => { await refresh(existingWorkspace); setNotice("Workspace refreshed."); })}>Refresh</button>}</div>
+        {state.entries.length === 0 && <p>Your saved highlights, questions, findings, and practice answers will appear here.</p>}
+        {state.entries.map((entry) => <SavedEntry key={entry.id} entry={entry} visit={visitEvidence} />)}
+      </div>}
+
+      {view === "Read" && source && <footer className="reader-status">
+        <span>{currentSection?.heading || "Source"}</span>
+        <button className="text-link" type="button" onClick={() => chooseView("Connections")}>Find connections <span aria-hidden="true">↗</span></button>
+      </footer>}
+    </main>
+
+    {selection && view === "Read" && <section className="selection-panel" aria-label="Selected passage actions" onPointerDown={(event) => {
+      if (event.target instanceof HTMLButtonElement) event.preventDefault();
+    }}>
+      <div className="selection-info"><div><strong>Selected passage</strong><p>{normalize(selection.passage)}</p></div><button type="button" className="icon-button" aria-label="Clear selection" onClick={() => clearSelection()}>×</button></div>
+      <div className="button-row">
+        <button className="button-primary" type="button" disabled={globalDisabled} onClick={() => void ask("Explain this passage briefly and identify any prerequisite concept.", selection)}>Explain this</button>
+        <button className="button-secondary" type="button" disabled={globalDisabled} onClick={() => void ask("Go deeper on this passage, one step at a time. Start with the first step and pause.", selection)}>Go deeper</button>
+        <button className="button-secondary" type="button" disabled={globalDisabled} onClick={() => void ask("Find related research for this passage. Cite the sources and label inferences.", selection)}>Related research</button>
+        <button className="button-secondary" type="button" disabled={globalDisabled} onClick={() => chooseView("Connections")}>Connect</button>
+        <button className="button-secondary" type="button" disabled={globalDisabled} onClick={() => void prepareWrite("save_highlight", {
+          sourceId: selection.sourceId,
+          version: selection.version,
+          sectionId: selection.sectionId,
+          passage: selection.passage,
+        })}>Save highlight</button>
+        <button className="button-secondary" type="button" disabled={globalDisabled} onClick={() => void ask("Ask me one interview question about this passage. Wait for my independent answer before revealing the explanation.", selection)}>Interview question</button>
+      </div>
+    </section>}
+
+    {createForm && !preview && <Modal title="New workspace" onClose={() => setCreateForm(false)}>
+      <label htmlFor="workspace-title">Title</label>
+      <input id="workspace-title" autoFocus required maxLength={100} value={newTitle} onChange={(event) => setNewTitle(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") reviewWorkspace(); }} />
+      <label htmlFor="workspace-objective">Research objective</label>
+      <textarea id="workspace-objective" rows={3} maxLength={1_000} value={newObjective} onChange={(event) => setNewObjective(event.target.value)} />
+      <button className="button-primary" type="button" disabled={globalDisabled || !newTitle.trim()} onClick={reviewWorkspace}>Review workspace</button>
+    </Modal>}
+
+    {finding && !preview && <Modal title="Save a research hypothesis" onClose={() => setFinding(null)}>
+      <label htmlFor="hypothesis-text">Hypothesis</label>
+      <textarea id="hypothesis-text" rows={4} value={note} onChange={(event) => setNote(event.target.value)} />
+      <p>{finding.evidence.length} supporting passages will be attached.</p>
+      <button type="button" className="button-primary" disabled={!note.trim() || globalDisabled} onClick={() => void prepareWrite("save_hypothesis", {
+        text: note.trim(),
+        evidence: finding.evidence.map(({ workspaceId, sourceId, version, sectionId, passage }) => ({ workspaceId, sourceId, version, sectionId, passage })),
+      })}>Review hypothesis</button>
+    </Modal>}
+
+    {preview && <Modal title="Review change" onClose={() => { if (!busy) setPreview(undefined); }}>
+      <p>{preview.summary}</p>
+      <ChangeDetails changes={preview.changes} />
+      {error && <p role="alert" className="error-text">{error}</p>}
+      <div className="button-row"><button type="button" className="button-primary" disabled={globalDisabled} onClick={() => void perform("Saving change…", () => commit(preview))}>Confirm</button>
+        <button type="button" className="button-secondary" disabled={globalDisabled} onClick={() => setPreview(undefined)}>Cancel</button></div>
+    </Modal>}
+  </div>;
+}
+
+function ChangeDetails({ changes }: { changes?: Record<string, unknown> }) {
+  if (!changes) return null;
+  const values = [
+    ["Passage", changes.passage],
+    ["Objective", changes.objective],
+    ["Text", changes.text],
+    ["Answer", changes.answer],
+    ["Note", changes.note],
+  ].filter((item): item is [string, string] => typeof item[1] === "string" && item[1].length > 0);
+  return <>{values.map(([label, value]) => <p key={label}><strong>{label}</strong><br />{value}</p>)}
+    {Array.isArray(changes.evidence) && <p>{changes.evidence.length} supporting passages attached.</p>}</>;
+}
+
+function SourceSection({ section }: { section: Section }) {
+  return <section className="article-section" id={`reader-${section.id}`} data-source-section={section.id}>
+    {section.heading && <h2>{section.heading}</h2>}
+    <div dangerouslySetInnerHTML={{ __html: section.html }} />
+  </section>;
+}
+
+function SavedEntry({ entry, visit }: { entry: Entry; visit: (evidence: Evidence) => void }) {
+  return <section className="card">
+    <span className="kind">{entry.kind.replaceAll("_", " ")}</span>
+    <p>{entry.text}</p>
+    {entry.answer && <blockquote>{entry.answer}</blockquote>}
+    {entry.evidence?.map((item) => <button key={`${item.sourceId}-${item.sectionId}`} type="button" className="text-link" onClick={() => visit(item)}>{item.title ?? "Open evidence"} <span aria-hidden="true">↗</span></button>)}
+  </section>;
+}
+
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = `dialog-${title.toLowerCase().replaceAll(/[^a-z]+/g, "-")}`;
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return <dialog ref={dialog} className="modal" aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    <div className="view-heading"><h2 id={titleId}>{title}</h2><button type="button" className="icon-button" aria-label="Close dialog" onClick={onClose}>×</button></div>
+    {children}
+  </dialog>;
+}
+
+const root = document.getElementById("root");
+if (!root) throw new Error("LinkTrail cannot mount without its reader root.");
+createRoot(root).render(<LinkTrail />);

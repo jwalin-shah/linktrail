@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { test } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { createMcpHandler } from "@modelcontextprotocol/server";
+import { toNodeHandler } from "@modelcontextprotocol/node";
+import { APP_URI, makeServer } from "../server/register.js";
+import { Store } from "../server/store.js";
+import { EMBER, JOBCURVE } from "../server/connections.js";
+
+test("MCP discovery, UI resource, live research trail and durable readback", {
+  skip: !process.env.LINKTRAIL_LIVE_SOURCES,
+  timeout: 35_000,
+}, async () => {
+  const store = new Store(":memory:");
+  const app = toNodeHandler(createMcpHandler(() => makeServer(store, "test")));
+  const server = createServer((req, res) => { void app(req, res); });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const client = new Client({ name: "LinkTrail live test", version: "1" });
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = await client.callTool({ name, arguments: args });
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    return { ...result, structuredContent: result.structuredContent as Record<string, any> };
+  };
+  const apply = async (operation: string, payload: Record<string, unknown>, workspaceId?: string) => {
+    const plan = await call("research_preview_write", { operation, payload, workspaceId });
+    const result = await call("research_commit_write", { token: plan.structuredContent.token });
+    return result.structuredContent;
+  };
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${address.port}/mcp`)));
+    const { tools } = await client.listTools();
+    const open = tools.find((t) => t.name === "research_open_workspace");
+    assert.deepEqual(open?._meta?.["openai/ui"], { entrypoints: [{ type: "thread" }, { type: "global" }] });
+    assert.equal((await client.readResource({ uri: APP_URI })).contents[0].mimeType, "text/html;profile=mcp-app");
+    assert.deepEqual((await call("research_list_workspaces")).structuredContent, { workspaces: [] });
+    const xdof = await apply("create_workspace", { title: "XDOF" });
+    const robo = await apply("create_workspace", { title: "Robocurve" });
+    await apply("import_source", { url: EMBER }, xdof.workspaceId);
+    const job = await apply("import_source", { url: JOBCURVE }, robo.workspaceId);
+    const links = (await call("research_list_source_links", job)).structuredContent.links;
+    const child = links.find((l: { url: string }) => l.url === "https://roboharm.ai/");
+    assert.ok(child);
+    const savedChild = await apply("follow_link", { sourceId: job.sourceId, version: job.version, linkId: child.id }, robo.workspaceId);
+    const { connections } = (await call("research_connections", savedChild)).structuredContent;
+    assert.equal(connections[0].kind, "hypothesis");
+    assert.equal(connections[0].evidence.some((e: { passage: string }) => /57%/.test(e.passage)), true);
+    assert.equal(connections[0].evidence.some((e: { passage: string }) => /human reviewers/i.test(e.passage)), true);
+    const anchor = connections[0].evidence[0];
+    const exact = await call("research_get_passage", anchor);
+    assert.equal(exact.structuredContent.passage.passage, anchor.passage);
+    await apply("save_question", { ...anchor, text: "How would independent end-state verification change this experiment?" }, robo.workspaceId);
+    const saved = await apply("save_hypothesis", { text: connections[0].question, evidence: connections[0].evidence }, robo.workspaceId);
+    await call("research_set_reading", { workspaceId: robo.workspaceId, action: "enable" });
+    await call("research_set_reading", { ...savedChild, sectionId: anchor.sectionId, position: 0.2, action: "save" });
+    const reopened = await call("research_open_workspace", { workspaceId: robo.workspaceId });
+    assert.equal(reopened.structuredContent.reading.sourceId, savedChild.sourceId);
+    assert.equal(reopened.structuredContent.entries.find((entry: { id: string }) => entry.id === saved.entryId).status, "untested");
+    assert.equal(reopened.structuredContent.relationships[0].targetId, savedChild.sourceId);
+  } finally {
+    await client.close();
+    await new Promise<void>((resolve, reject) => server.close((err) => err ? reject(err) : resolve()));
+    store.db.close();
+  }
+});
