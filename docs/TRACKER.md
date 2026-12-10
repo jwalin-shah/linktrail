@@ -9,6 +9,7 @@ Updated December 10, 2026. Submission deadline **4 p.m. Pacific**.
 - [x] Workspace creation and ownership, source and passage versions, history, search, approval previews, idempotent saves, and fresh persistence readback.
 - [x] Browser host harness exercised selection context, explicit editable message, context removal, mobile fallback, confirmed saves, independent practice and opt-in reading progress.
 - [x] MCP Inspector listed 13 tools and called workspace discovery. It reported zero schema errors and 15 warnings about permissive fields. The live MCP test recreated the Robocurve-to-XDOF evidence workflow and saved an untested hypothesis.
+- [x] Recorded a 57-second local preview with live MCP calls and independent save readback. Reproduce it with `python3 web/record_local_demo.py /tmp/linktrail-preview.webm`.
 - [x] API credits handoff. The grant is already available and the user has their API key configured.
 - [x] Plugin metadata template, archive allowlist and CRC verification, submission copy, and verified planning/build thread IDs.
 
