@@ -90,11 +90,11 @@ The package has slots for real public review metadata through `LINKTRAIL_DEVELOP
 
 | Time | On screen | Read aloud |
 | --- | --- | --- |
-| 0–7 s | Empty workspace and the source request. | Can a robot tell it dropped the cup before it keeps moving? That’s my robotics interview question. |
-| 7–21 s | The imported ACT paper, original Figure 4, selection, and Explain this. | From an empty workspace, I ask LinkTrail to find the ACT paper. It brings the original PDF into ChatGPT. I highlight the line about predicting several moves, and the figure stays open. |
-| 21–34 s | Fullscreen Studio with the optional chat overlay and verifier switch. | That raises a timing question. In this teaching example, the cup slips. Three planned moves continue without a check. Turn the check on, and zero continue. |
-| 34–44 s | The brief appears in LinkTrail with its source and next experiment. | Now I have a real experiment. Compare false completions and recovery time with and without a grasp check. I save that with the source. |
-| 44–57 s | A separate chat recovers the question and follows its citation to Figure 4. | I open a fresh chat. LinkTrail picks up the exact question and takes me back to Figure Four. I can continue where I left off. |
+| 0–7 s | Empty workspace and the source request. | LinkTrail turns a ChatGPT research conversation into a workspace you can come back to. |
+| 7–21 s | The imported ACT paper, original Figure 4, selection, and Explain this. | I’m preparing for a robotics interview. One question brings in the original ACT paper. When I highlight a passage, ChatGPT gets the exact text and page while the figures stay in view. |
+| 21–34 s | Fullscreen Studio with the optional chat overlay and verifier switch. | The teaching example lets me try a grasp check and see its effect immediately. That gives me something I could test on a real robot. How early could it detect a failed grasp? |
+| 34–44 s | The brief appears in LinkTrail with its source and next experiment. | I save that as an open question. LinkTrail keeps it with the supporting evidence and the exact page of the paper. |
+| 44–57 s | A separate chat recovers the question and follows its citation to Figure 4. | In a fresh chat, I recover the question and jump back to Figure Four. I can explain what I learned, show the evidence, and keep investigating. |
 
 Record one take while watching the cut. Speak the table’s third column and leave a short pause between rows. Export your recording as M4A or WAV so it can be mixed into the same video.
 
