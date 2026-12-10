@@ -90,7 +90,7 @@ The owner selected an isolated DigitalOcean target with the existing Node Docker
 - [ ] **Native ChatGPT test.** Verify the private ChatGPT connection and exercise the thread panel, sidebar, @mentions, context replacement and clearing, editable message and reopen. Record the resulting verified demo chat ID.
 - [ ] **Stable draft endpoint.** Deploy on an approved HTTPS host with persistent storage and verified authentication. Run tool discovery and one authenticated end-to-end write/read on the live endpoint.
 - [ ] **Platform draft.** Developer identity verification blocked the earlier upload entry. The current dialog reaches file selection. Recheck identity requirements when testing the endpoint-linked ZIP. Build the endpoint-linked ZIP, upload as a draft after review, and record the actual draft ID/status. Public directory review is a separate optional step.
-- [ ] **One-minute native demo.** Record the complete native workflow and check duration and file size. See the [script](submission-runbook.md#one-minute-storyboard).
+- [x] **One-minute native demo.** The captioned MP4 is 54.625 seconds and 2,236,835 bytes. It decodes fully and shows the native side panel, fullscreen Studio, one-click practice save, and a fresh conversation recovering the brief and jumping to ACT page 3. See the [script and rubric](submission-runbook.md#demo-and-judging-copy).
 - [ ] **Final form.** Confirm team roster and name, use the verified thread IDs and feature copy, attach the demo, confirm the successful draft upload, and obtain owner review before submitting.
 - [ ] **After the deadline gates.** Verify native deep links, or add file entrypoints, PDF anchors, hosted proactive discovery and Dots only if the core requirements are complete.
 
@@ -117,7 +117,8 @@ The owner selected an isolated DigitalOcean target with the existing Node Docker
 | Listing inputs | Plugin Eval | FAIL. Website, privacy and terms URLs missing. |
 | Hosted endpoint and draft ZIP acceptance | Platform | NOT TESTED. Stable endpoint pending. The latest file chooser leaves identity acceptance unverified. |
 | Actual ChatGPT panel, message handling, @mentions and sidebar | Native ChatGPT | Private connection refresh, viewer, natural-language import, ACT PDF, contextual one-click explanation, Studio and Interview Prep verified. Plugin composer mention and fresh Work data readback verified. Saved-resource mentions, global sidebar entry and fresh Work widget mount pending. |
-| Native one-minute demo and final form | Hackathon submission | NOT TESTED. Requires native run and successful ZIP upload. |
+| Native one-minute demo | Recorded native ChatGPT | PASS. 54.625 seconds, 2,236,835 bytes, 1920×1080 H.264 MP4. |
+| Final form and receipt | Hackathon submission | PENDING. Requires successful Platform draft upload and owner review. |
 | Dots/MCP Events | Native ChatGPT | NOT TESTED. Stretch scope. |
 
 [Submission thread IDs](THREAD-IDS.md) · [Copy-ready handoff](HANDOFF.md)

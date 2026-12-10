@@ -92,7 +92,7 @@ Record build SHA, host/client, chat URL, prompt, what happened, and where a pers
 3. Add adaptive view selection and persistent Studio artifacts once capture and reopening pass natively. Start with a source-backed comparison and a typed synthetic trace. Give users a way to pin a view.
 4. Test one authorized cross-plugin handoff, then separately test native Events and Dots. Track synthetic input, real LinkTrail processing, platform delivery and actual Dot execution independently.
 
-## One-hour demo decision: one story, two bounded supporting proofs
+## Native demo and supporting research
 
 Record **one 55-second ACT native proof with a fresh-chat readback**. It is the only video story to optimize: native paper, a useful source-grounded interaction, approved durable value, then recovery in a fresh chat. This is stronger and more coherent than trying to complete a second live workflow on camera.
 
@@ -100,7 +100,7 @@ Use **Rhoda as the second use-case proof**, not as a second claimed live run. Th
 
 Use **Robocurve as the Interview Prep bridge**: the official job-posting and RoboHarm sources explain that the same source/version/provenance model transfers from ACT research reading to role preparation. The Robocurve native recipe above remains a proposed test unless it is actually run; it is not footage required for this hour’s submission.
 
-### 55-second ACT shot list
+### Native ACT recording plan
 
 | Time | One visible action | What it proves |
 | --- | --- | --- |
@@ -122,3 +122,5 @@ Use **B** only if fresh-chat recovery is slow or unreliable during capture: reco
 Use **C** only as a last-resort supporting insert: place the existing Rhoda screenshot for 2–3 seconds with the partial-proof label above. It must not replace the ACT native proof or imply that Rhoda was rerun today.
 
 Record build/client, timestamp, prompt, and chat URLs alongside the raw footage. Stop at the last observed result; do not claim a native completion, host capability, or new test that the recording does not show. See the [submission runbook](submission-runbook.md) for the separate Platform draft and final form checks.
+
+The finished recording is 54.625 seconds. The [final edit and voiceover cues](submission-runbook.md#demo-and-judging-copy) use side-by-side for the paper and fresh-chat recovery, and fullscreen only for the Studio result. Both outcome rows fit in fullscreen.

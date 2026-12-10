@@ -114,7 +114,7 @@ OpenAI references: [submission and domain verification](https://developers.opena
 | Public metadata pages | Draft copy only | Reviewed pages anonymously reachable at stable HTTPS URLs |
 | Plugin draft ZIP | Not generated for real endpoint | Archive validates, contains only allowlisted files, and has no credentials |
 | Platform draft | Not created | Platform returns a draft ID and draft state |
-| Native demo and recording | Pending | Native conversation ID and recording within duration/size limits |
+| Private-tunnel native demo and recording | Verified | Demo and recovery IDs in [thread IDs](THREAD-IDS.md), 54.625-second MP4 in the local submission handoff |
 
 ## Current blockers
 
