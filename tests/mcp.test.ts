@@ -23,6 +23,7 @@ test("model-initiated write preview opens the review app without committing", as
     const { tools } = await client.listTools();
     const previewTool = tools.find(({ name }) => name === "research_preview_write");
     const commitTool = tools.find(({ name }) => name === "research_commit_write");
+    const assetTool = tools.find(({ name }) => name === "research_get_reader_asset");
     const previewMetadata = previewTool?._meta as {
       ui?: { resourceUri?: string };
       "openai/outputTemplate"?: string;
@@ -32,6 +33,12 @@ test("model-initiated write preview opens the review app without committing", as
     assert.equal(previewMetadata?.["openai/outputTemplate"], APP_URI);
     assert.equal(previewTool?.annotations?.readOnlyHint, false);
     assert.deepEqual(commitMetadata?.ui?.visibility, ["app"]);
+    assert.deepEqual(assetTool?._meta?.ui, { visibility: ["app"] });
+    assert.equal(assetTool?._meta?.["openai/outputTemplate"], undefined);
+
+    const interview = await client.callTool({ name: "research_open_workspace", arguments: { view: "interview" } });
+    const interviewData = interview.structuredContent as { openView?: string };
+    assert.equal(interviewData.openView, "interview");
 
     const preview = await client.callTool({
       name: "research_preview_write",

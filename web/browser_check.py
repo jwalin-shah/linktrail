@@ -78,11 +78,24 @@ window.addEventListener("message", async ({ source, data }) => {
         const list = await tool("research_list_workspaces");
         const wanted = options.get("workspace") ?? "Robocurve";
         const workspaceId = list.structuredContent.workspaces.find((workspace) => workspace.title === wanted)?.id;
-        const result = options.has("preview")
+        const result = options.get("preview") === "interview"
+          ? await tool("research_preview_write", {
+              operation: "import_sources", payload: {
+                title: "Interview prep check", objective: "Practice evidence-based troubleshooting",
+                sources: [
+                  { url: "https://robocurve.org/careers/mts-frontier-robotics-evals/", reason: "Read the role requirements" },
+                  { url: "https://www.xdof.ai/blog/evaluating-llms", reason: "Read how outcomes are measured" },
+                ],
+              },
+            })
+          : options.has("preview")
           ? await tool("research_preview_write", {
               workspaceId, operation: "save_question", payload: { text: "Can a terminal flag substitute for independent task-state verification?" },
             })
-          : await tool("research_open_workspace", workspaceId ? { workspaceId } : {});
+          : await tool("research_open_workspace", {
+              ...(workspaceId ? { workspaceId } : {}),
+              ...(options.has("interview") ? { view: "interview" } : {}),
+            });
         return notify("ui/notifications/tool-result", result);
       }
       case "tools/call":
@@ -348,6 +361,28 @@ def check(base, port, screenshot):
         frame.get_by_role("button", name="Updates").click()
         expect(frame.locator(".view-panel .card")).to_have_count(4)
         print("PASS model-initiated preview and explicit confirmation")
+
+        page.goto(f"{base}/?preview=interview")
+        review = frame.get_by_role("dialog", name="Review change")
+        expect(review).to_contain_text("Read the role requirements")
+        expect(review).to_contain_text("Read how outcomes are measured")
+        frame.get_by_role("button", name="Confirm", exact=True).click()
+        expect(frame.get_by_role("heading", name="Interview prep", exact=True)).to_be_visible(timeout=25_000)
+        expect(frame.get_by_text("2 of 2 links saved to this workspace.")).to_be_visible()
+        frame.get_by_role("button", name="Find sources and build my brief").click()
+        page.wait_for_function("window.messages.length === 1")
+        draft = page.evaluate("window.messages[0]")
+        assert "import_sources" in draft["content"][0]["text"]
+        assert draft["_meta"]["openai/message"]["send"] is False
+        frame.get_by_role("button", name="Prevent a repeat").click()
+        expect(frame.get_by_label("Practice question")).to_have_value("A customer reports duplicate emails from a workflow. How would you contain the problem, verify the fix and prevent it from recurring?")
+        frame.get_by_label("Your independent answer").fill("Pause the workflow, inspect execution IDs, and test with a controlled retry.")
+        frame.get_by_role("button", name="Save answer").click()
+        frame.get_by_role("button", name="Confirm", exact=True).click()
+        expect(frame.get_by_role("region", name="Saved prep")).to_contain_text("controlled retry")
+        page.goto(f"{base}/?workspace=Interview+prep+check&interview=1")
+        expect(frame.get_by_role("region", name="Saved prep")).to_contain_text("controlled retry", timeout=20_000)
+        print("PASS one review creates and fills an interview workspace, contextual research draft, and saved practice reload")
 
         page.set_viewport_size({"width": 390, "height": 740})
         page.goto(f"{base}/?workspace=XDOF&extensions=0&theme=dark")

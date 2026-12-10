@@ -14,3 +14,9 @@ The supplied live evaluation reports successful ChatGPT workspace listing, cross
 A separate local run on December 10 retrieved AutoEval (publisher HTML, four indexed sections), Ember-0 (12 sections) and arXiv 1706.03762 (15 PDF pages and stored reader bytes). The publisher-linked AutoEval PDF exceeded the current 6 MB limit and returned its original-source fallback. The local run used the real store preview and commit path in a fresh database, then independently reopened it and verified three sources, a finding with two versioned passage anchors, a practice answer, and denial for a different principal. This was a backend smoke check. It did not exercise a ChatGPT approval widget or the native PDF sandbox.
 
 For the one-minute recording, use a saved source and show the comparison, a prediction and confirmation, then the saved result on reopening. Record the actual native chat ID separately. A complete synchronized knowledge bank, reusable artifact persistence, opt-in automatic saving, connector handoff, voice, and native events are separate acceptance gates.
+
+## Interview prep workflow
+
+Ask ChatGPT to find and verify public sources about a company and role. It can call `research_preview_write` with `import_sources`, supplying up to five links and a short reason for each. Choose an existing workspace ID or supply a new title and objective. One review shows every link and reason before retrieval. The receipt distinguishes indexed sources, original-link fallbacks and failures.
+
+Open a saved workspace with `research_open_workspace` and `view: "interview"`, or select **Interview Prep**. Ask for a source-backed brief, rehearse one answer before asking for feedback, then choose the questions to take into the interview. Confirm any answer or finding you want to retain and verify it under **Saved prep** after reopening. ChatGPT supplies discovery and synthesis, while LinkTrail supplies source retrieval, provenance and approved persistence.

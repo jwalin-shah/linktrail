@@ -4,6 +4,8 @@ Longer-term product direction and proposed acceptance tests: [Knowledge architec
 
 [Live evaluation workflow](live-evaluation.md) records the current source, approval, Studio and fresh-readback checks.
 
+Interview Prep combines source discovery, practice and saved prep. ChatGPT can propose up to five sources with a reason for each and use one approval to create or update the workspace. The reader asset tool is app-only and no longer declares its own widget. Native tool refresh and PDF sandbox verification remain separate checks.
+
 - [x] Integrated Studio into the reader. The local host harness verified both synthetic trace outcomes, prediction before reveal, explicit approval, fresh readback of the saved practice attempt and 390 px layout.
 - [x] Added ChatGPT output template metadata to model-generated previews. The MCP regression verifies the preview token and app-only commit, with no mutation during preview. Native preview rendering remains to be reproduced.
 

@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { payloads, ResearchError, type Operation, type PreviewInput, type Reading, type ReadingInput, workspaceSchema } from "./contracts.js";
-import { retrieveSource, type RetrievedSource } from "./retrieval.js";
+import { payloads, ResearchError, type importResultSchema, type Operation, type PreviewInput, type Reading, type ReadingInput, workspaceSchema } from "./contracts.js";
+import { retrieveSource, RetrievalError, type RetrievedSource } from "./retrieval.js";
 
 type Workspace = z.infer<typeof workspaceSchema>;
 type Source = RetrievedSource & { id: string; workspaceId: string };
 type Anchor = { workspaceId: string; sourceId: string; version: string; sectionId: string; passage: string };
-type Receipt = { workspaceId: string; sourceId?: string; version?: string; entryId?: string };
+type Receipt = { workspaceId: string; sourceId?: string; version?: string; entryId?: string; imports?: z.infer<typeof importResultSchema>[] };
 type Pending = { workspaceId: string | null; expected: number | null; operation: Operation; payload: string; receipt: string | null; expires: number };
 type Origin = { sourceId: string; version: string; linkId: string; url: string; type: string; context: string; sectionId: string; depth: number };
 
@@ -145,7 +145,21 @@ export class Store {
   preview(owner: string, input: PreviewInput) {
     const { operation } = input;
     const payload = payloads[operation].parse(input.payload);
-    const workspace = operation === "create_workspace" ? null : this.workspace(owner, input.workspaceId ?? "");
+    const batch = operation === "import_sources" ? payloads.import_sources.parse(payload) : undefined;
+    if (batch && (input.workspaceId ? batch.title !== undefined || batch.objective !== undefined : !batch.title)) {
+      throw new ResearchError("INVALID_ARGUMENT", "Choose an existing workspace or provide a title for a new one.");
+    }
+    if (batch) {
+      const unique = new Map<string, typeof batch.sources[number]>();
+      for (const item of batch.sources) {
+        const url = new URL(item.url);
+        url.hash = "";
+        if (!unique.has(url.href)) unique.set(url.href, { ...item, url: url.href });
+      }
+      batch.sources = [...unique.values()];
+    }
+    const changes = batch ?? payload;
+    const workspace = operation === "create_workspace" || (batch && !input.workspaceId) ? null : this.workspace(owner, input.workspaceId ?? "");
     const token = randomUUID();
     const expires = Date.now() + 15 * 60_000;
     const where = workspace ? ` in ${workspace.title}` : "";
@@ -153,6 +167,7 @@ export class Store {
     switch (operation) {
       case "create_workspace": summary = `Create “${payloads.create_workspace.parse(payload).title}”`; break;
       case "import_source": summary = `Retrieve and save ${payloads.import_source.parse(payload).url}${where}`; break;
+      case "import_sources": summary = `Review ${batch!.sources.length} source(s) ${workspace ? where.trim() : `and create “${batch!.title}”`}`; break;
       case "follow_link": summary = `Open and record ${this.origin(owner, workspace!.id, payloads.follow_link.parse(payload)).url}${where}`; break;
       default: summary = `Save ${operation.replace("save_", "").replaceAll("_", " ")}${where}`;
     }
@@ -162,9 +177,15 @@ export class Store {
         throw new ResearchError("PENDING_LIMIT", "There are too many pending changes. Wait for older previews to expire.");
       }
       this.db.prepare("INSERT INTO pending(token,owner,workspaceId,expected,operation,payload,expires) VALUES(?,?,?,?,?,?,?)")
-        .run(token, owner, workspace?.id ?? null, workspace?.version ?? null, operation, JSON.stringify(payload), expires);
+        .run(token, owner, workspace?.id ?? null, workspace?.version ?? null, operation, JSON.stringify(changes), expires);
     });
-    return { token, summary, changes: payload, expiresAt: new Date(expires).toISOString() };
+    return { token, summary, changes, expiresAt: new Date(expires).toISOString() };
+  }
+  private createWorkspace(owner: string, title: string, objective: string) {
+    const id = randomUUID();
+    const stamp = now();
+    this.db.prepare("INSERT INTO workspace(id,owner,title,objective,createdAt,updatedAt) VALUES(?,?,?,?,?,?)").run(id, owner, title, objective, stamp, stamp);
+    return id;
   }
   private pending(owner: string, token: string): Pending {
     const item = this.db.prepare("SELECT workspaceId,expected,operation,payload,receipt,expires FROM pending WHERE token=? AND owner=?").get(token, owner) as Pending | undefined;
@@ -193,6 +214,14 @@ export class Store {
     if (item.receipt) return parse(item.receipt);
     const body: unknown = JSON.parse(item.payload);
     const workspaceId = item.workspaceId ?? "";
+    const batch = item.operation === "import_sources" ? payloads.import_sources.parse(body) : undefined;
+    const fetched = batch && await Promise.all(batch.sources.map(async ({ url }) => {
+      try { return { url, source: await this.retrieve(url) }; }
+      catch (error) {
+        if (!(error instanceof RetrievalError)) throw error;
+        return { url, message: error.message };
+      }
+    }));
     const origin = item.operation === "follow_link" ? this.origin(owner, workspaceId, payloads.follow_link.parse(body)) : undefined;
     const url = item.operation === "import_source" ? payloads.import_source.parse(body).url : origin?.url;
     const known = origin && this.db.prepare(`SELECT s.id, s.version FROM relationship e JOIN source s ON s.id=e.targetId
@@ -204,9 +233,23 @@ export class Store {
       let result: Receipt;
       if (latest.operation === "create_workspace") {
         const { title, objective } = payloads.create_workspace.parse(body);
-        const stamp = now();
-        result = { workspaceId: randomUUID() };
-        this.db.prepare("INSERT INTO workspace(id,owner,title,objective,createdAt,updatedAt) VALUES(?,?,?,?,?,?)").run(result.workspaceId, owner, title, objective, stamp, stamp);
+        result = { workspaceId: this.createWorkspace(owner, title, objective) };
+      } else if (batch && fetched) {
+        const target = workspaceId || this.createWorkspace(owner, batch.title!, batch.objective ?? "");
+        const saved = new Map<string, Source>();
+        const imports = fetched.map(({ url, source, message }): NonNullable<Receipt["imports"]>[number] => {
+          if (!source) return { url, status: "failed", message: message ?? "This source could not be retrieved." };
+          try {
+            const record = saved.get(source.canonicalUrl) ?? this.saveSource(target, source);
+            saved.set(source.canonicalUrl, record);
+            return { url, status: record.status === "external" ? "external" : "saved", sourceId: record.id,
+              ...(record.message ? { message: record.message } : {}) };
+          } catch (error) {
+            if (!(error instanceof ResearchError) || error.code !== "SOURCE_LIMIT") throw error;
+            return { url, status: "failed", message: error.message };
+          }
+        });
+        result = { workspaceId: target, imports };
       } else if (known) {
         result = { workspaceId, sourceId: String(known.id), version: String(known.version) };
       } else if (downloaded) {

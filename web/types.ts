@@ -69,6 +69,7 @@ export interface Entry {
   text: string;
   evidence?: Evidence[];
   answer?: string;
+  feedback?: string;
   createdAt: string;
 }
 
@@ -96,6 +97,7 @@ export interface Edge {
 export interface WorkspaceState {
   workspace: Workspace | null;
   openSourceId?: string;
+  openView?: "interview";
   workspaces: Workspace[];
   sources: SourceSummary[];
   relationships: Edge[];

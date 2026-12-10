@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { Store } from "../server/store.js";
 import { ResearchError, type PreviewInput } from "../server/contracts.js";
+import { RetrievalError } from "../server/retrieval.js";
 import type { RetrievedSource } from "../server/retrieval.js";
 
 const owner = "reader";
@@ -20,6 +21,47 @@ function fixture(url: string, version: string): RetrievedSource {
   };
 }
 const error = (code: string) => (value: unknown) => value instanceof ResearchError && value.code === code;
+
+test("one approval creates an interview workspace and imports a deduplicated public shortlist", async () => {
+  const blocked = "https://linktrail-source.example/unavailable";
+  const external = "https://linktrail-source.example/large.pdf";
+  const retrieved: string[] = [];
+  const store = new Store(":memory:", async (url) => {
+    retrieved.push(url);
+    if (url === blocked) throw new RetrievalError("unavailable", "This source could not be retrieved.");
+    const source = fixture(url, "rev-1");
+    return url === external ? { ...source, status: "external", sections: [], message: "Open the original." } : source;
+  });
+  try {
+    const preview = store.preview(owner, {
+      operation: "import_sources",
+      payload: { title: "Interview prep", objective: "Understand the role", sources: [
+        { url: mockUrl, reason: "Product documentation" },
+        { url: mockUrl + "#intro", reason: "Same document" },
+        { url: blocked, reason: "Additional context" },
+        { url: external, reason: "Technical paper" },
+      ] },
+    });
+    assert.deepEqual(store.list(owner), []);
+    assert.deepEqual(retrieved, []);
+    await assert.rejects(store.commit("other", preview.token), error("PREVIEW_EXPIRED"));
+    const receipt = await store.commit(owner, preview.token);
+    assert.deepEqual(retrieved, [mockUrl, blocked, external]);
+    assert.deepEqual(receipt.imports?.map(({ status }) => status), ["saved", "failed", "external"]);
+    assert.equal(store.snapshot(owner, receipt.workspaceId).sources.length, 2);
+    assert.deepEqual(await store.commit(owner, preview.token), receipt);
+    assert.equal(retrieved.length, 3);
+    const pending = store.preview(owner, {
+      workspaceId: receipt.workspaceId, operation: "import_sources",
+      payload: { sources: [{ url: childUrl, reason: "Related evidence" }] },
+    });
+    store.cancel(owner, pending.token);
+    await assert.rejects(store.commit(owner, pending.token), error("PREVIEW_EXPIRED"));
+    assert.equal(retrieved.length, 3);
+  } finally {
+    store.db.close();
+  }
+});
 
 test("versioned evidence, ownership, indexing, retry and reading state survive reopening", async () => {
   const temp = await mkdtemp(join(tmpdir(), "linktrail-test-"));

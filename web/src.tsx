@@ -11,7 +11,8 @@ import "./style.css";
 type View = "Read" | "Connections" | "Learn" | "Practice" | "Studio" | "Updates";
 type Cursor = { workspaceId: string; sourceId: string; version?: string; sectionId?: string; position?: number };
 type Preview = PreviewData & { after: (result: CommitResult) => Promise<void> };
-type CommitResult = { workspaceId: string; sourceId?: string; version?: string; entryId?: string };
+type ImportResult = { url: string; status: "saved" | "external" | "failed"; message?: string };
+type CommitResult = { workspaceId: string; sourceId?: string; version?: string; entryId?: string; imports?: ImportResult[] };
 type WritePayload = Record<string, unknown>;
 type ReadingEvent = Cursor & { action: "save"; eventId: string; trackingId: string; activeSeconds: number };
 
@@ -33,6 +34,17 @@ const learningModes = [
   ["Related research", "Find related research, cite each source, and identify which links are inferred."],
   ["Design an experiment", "Propose a controlled experiment, including a baseline, outcome measure, and failure criteria."],
 ] as const;
+
+const interviewScenarios = [
+  ["Diagnose a failure", "A customer's agent used to update their CRM, but it stopped yesterday. How would you isolate the cause and communicate progress?"],
+  ["Prevent a repeat", "A customer reports duplicate emails from a workflow. How would you contain the problem, verify the fix and prevent it from recurring?"],
+  ["Show your impact", "Tell me about a time you turned a recurring operational problem into a reliable process. What changed and how did you know?"],
+] as const;
+const interviewerQuestions = [
+  "What should this person be able to own independently by day 90?",
+  "Can you walk me through a recent customer issue and how this role would have handled it?",
+  "How do you tell whether an automation achieved the outcome the customer wanted?",
+];
 
 function selectionFrom(source: Source, reader: HTMLElement): Passage | null {
   const selected = window.getSelection();
@@ -74,6 +86,7 @@ function LinkTrail() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [importResults, setImportResults] = useState<ImportResult[]>();
   const [url, setUrl] = useState("");
   const [createForm, setCreateForm] = useState(false);
   const [newTitle, setNewTitle] = useState("");
@@ -274,14 +287,17 @@ function LinkTrail() {
     setBusy("");
     setState(workspace);
     setSource(null);
-    setView("Read");
+    setView(workspace.openView === "interview" ? "Practice" : "Read");
+    setImportResults(undefined);
+    setPrompt("");
+    setAnswer("");
     setSectionId(undefined);
     setConnections(null);
     setConnectionPassage(null);
     setObjective("");
     setHistory({ locations: [], index: -1 });
     const id = workspace.workspace?.id;
-    if (!id) return;
+    if (!id || workspace.openView === "interview") return;
     const resume = workspace.reading?.enabled ? workspace.reading : null;
     const first = chosenSourceId ?? workspace.openSourceId ?? resume?.sourceId ?? workspace.sources[0]?.id;
     if (!first) return;
@@ -293,7 +309,7 @@ function LinkTrail() {
     }, "reset");
   }, [clearSelection, openSource]);
 
-  const switchWorkspace = useCallback(async (workspaceId: string, sourceId?: string) => {
+  const switchWorkspace = useCallback(async (workspaceId: string, sourceId?: string, openView?: WorkspaceState["openView"]) => {
     cancelScrollRestore();
     const request = ++navigation.current;
     setBusy("Opening workspace…");
@@ -302,7 +318,7 @@ function LinkTrail() {
       await checkpoint();
       if (request !== navigation.current) return;
       const result = await call<WorkspaceState>("research_get_workspace", { workspaceId });
-      if (request === navigation.current) acceptWorkspace(result.data, sourceId);
+      if (request === navigation.current) acceptWorkspace({ ...result.data, openView }, sourceId);
     } catch (cause) {
       if (request === navigation.current) {
         setError(messageText(cause));
@@ -322,14 +338,20 @@ function LinkTrail() {
       setPreview({
         ...change,
         after: async (result) => {
-          await switchWorkspace(result.workspaceId, result.sourceId);
-          setNotice("Saved to this workspace.");
+          const title = change.changes?.title;
+          await switchWorkspace(result.workspaceId, result.sourceId,
+            result.imports && typeof title === "string" && /interview/i.test(title) ? "interview" : undefined);
+          if (result.imports) {
+            setImportResults(result.imports);
+            const saved = result.imports.filter((item) => item.status !== "failed").length;
+            setNotice(`${saved} of ${result.imports.length} links saved to this workspace.`);
+          } else setNotice("Saved to this workspace.");
         },
       });
     }
     const onWorkspace = (workspace: WorkspaceState) => {
       const id = workspace.workspace?.id;
-      if (id && progressContext.current.source) void switchWorkspace(id, workspace.openSourceId);
+      if (id && progressContext.current.source) void switchWorkspace(id, workspace.openSourceId, workspace.openView);
       else acceptWorkspace(workspace);
     };
     void connect(onWorkspace, () => clearSelection(true), onPreview, onDeepLink, setError, checkpoint).then(
@@ -589,6 +611,15 @@ function LinkTrail() {
     ].filter(Boolean).join("\n\n");
   }
 
+  function interviewPrompt(instruction: string) {
+    return [
+      `Use my LinkTrail workspace ${JSON.stringify(state.workspace?.title)} (ID ${existingWorkspace}) for interview prep.`,
+      state.workspace?.objective ? `Workspace objective (for context): ${JSON.stringify(state.workspace.objective)}.` : "",
+      source ? `If relevant, use saved source ${source.id}, version ${source.version}, and cite ${source.canonicalUrl}.` : "",
+      instruction,
+    ].filter(Boolean).join("\n\n");
+  }
+
   function visitEvidence(evidence: Evidence) {
     if (evidence.workspaceId === existingWorkspace) {
       void openSource(evidence);
@@ -668,7 +699,7 @@ function LinkTrail() {
           <button className="icon-button" type="button" aria-label="Next source" disabled={history.index >= history.locations.length - 1 || globalDisabled} onClick={() => moveHistory(history.index + 1)}>→</button>
         </div>
         <nav aria-label="Workspace view" className="tabs">
-          {views.map((item) => <button type="button" key={item} aria-current={item === view ? "page" : undefined} className={item === view ? "active" : ""} disabled={!state.workspace || globalDisabled} onClick={() => chooseView(item)}>{item}</button>)}
+          {views.map((item) => <button type="button" key={item} aria-current={item === view ? "page" : undefined} className={item === view ? "active" : ""} disabled={!state.workspace || globalDisabled} onClick={() => chooseView(item)}>{item === "Practice" ? "Interview Prep" : item}</button>)}
         </nav>
       </div>
 
@@ -676,6 +707,10 @@ function LinkTrail() {
         <span>{error || busy || notice}</span>
         {!busy && <button className="icon-button compact" type="button" aria-label="Dismiss message" onClick={() => { setError(""); setNotice(""); }}>×</button>}
       </div>}
+      {importResults && <details className="banner import-results">
+        <summary>Source import results</summary>
+        <ul>{importResults.map(({ url, status, message }) => <li key={url}><strong>{status === "external" ? "Saved as a link" : status === "saved" ? "Saved" : "Failed"}</strong> · {url}{message ? ` · ${message}` : ""}</li>)}</ul>
+      </details>}
 
       {view === "Read" && <div className="reading-layout">
         <article ref={reader} className="reader" aria-label={source?.title ?? "Reader"} onScroll={onScroll} onPointerDown={() => { lastActivity.current = performance.now(); }} onKeyDown={() => { lastActivity.current = performance.now(); }}>
@@ -762,17 +797,57 @@ function LinkTrail() {
       </div>}
 
       {view === "Practice" && <div className="view-panel">
-        <h1>Interview practice</h1>
+        <h1>Interview prep</h1>
+        <p>Understand the role, rehearse an answer, and pick the questions you want to ask.</p>
+        <section className="card" aria-label="Learn the role">
+          <h2>Learn the role</h2>
+          <div className="button-row">
+            <button type="button" className="button-primary" disabled={globalDisabled} onClick={() => void ask(interviewPrompt(
+              "Find and verify up to five relevant public sources, prioritizing the official job description, product documentation and one concrete customer or technical example. Summarize what the role is hired to solve, what is supported by evidence, and what I should ask about. Exclude sources already in the workspace. If you found useful new links, use research_preview_write with operation import_sources and one short relevance reason per URL for a single approval. Do not claim anything is saved from a preview."
+            ))}>Find sources and build my brief</button>
+            <button type="button" className="button-secondary" disabled={globalDisabled} onClick={() => void ask(interviewPrompt(
+              "Using saved research, give me a short briefing: what the company sells, what problem this role solves, one point I can explain in my own words, and one thing still unverified. Cite the strongest supporting sources."
+            ))}>Explain what I’m learning</button>
+          </div>
+          {state.sources.length > 0 && <ul>{state.sources.slice(0, 3).map((item) => <li key={item.id}>
+            <button type="button" className="text-link" disabled={globalDisabled} onClick={() => void openSource({
+              workspaceId: item.workspaceId, sourceId: item.id,
+            })}>{item.title}</button>
+          </li>)}</ul>}
+        </section>
+        <section className="card" aria-label="Rehearse an answer">
+        <h2>Rehearse an answer</h2>
+        <div className="button-row">{interviewScenarios.map(([label, question]) =>
+          <button type="button" key={label} className="button-secondary" disabled={globalDisabled} onClick={() => startPractice(question)}>{label}</button>)}
+          <button type="button" className="button-secondary" disabled={globalDisabled} onClick={() => void ask(interviewPrompt(
+            "Ask me one role-specific interview question grounded in saved sources. Wait for my independent answer, then give specific feedback on evidence, ownership and remedy. Identify one thing I demonstrated and one gap to practice."
+          ))}>Mock interview in ChatGPT</button>
+        </div>
         <label htmlFor="practice-prompt">Practice question</label>
-        <textarea id="practice-prompt" rows={3} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
+        <textarea id="practice-prompt" rows={3} maxLength={3000} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
         {!prompt && evidenceQuestion && <button className="text-link" type="button" onClick={() => setPrompt(evidenceQuestion)}>Use a question from my research</button>}
         {!prompt && source && <button className="text-link" type="button" disabled={globalDisabled} onClick={() => void ask(sourcePrompt("Ask me one role-specific interview question grounded in this source. Wait for my independent answer before supplying feedback or an explanation."))}>Ask ChatGPT for a practice question</button>}
         <label htmlFor="practice-answer">Your independent answer</label>
-        <textarea id="practice-answer" rows={5} value={answer} onChange={(event) => setAnswer(event.target.value)} />
+        <textarea id="practice-answer" rows={5} maxLength={3000} value={answer} onChange={(event) => setAnswer(event.target.value)} />
         <div className="button-row">
           <button type="button" className="button-primary" disabled={!answer.trim() || !prompt.trim() || globalDisabled} onClick={() => void ask(sourcePrompt(`Assess my independent answer against the source. Identify demonstrated understanding and gaps, then give an explanation.\n\nMy answer: ${answer.trim()}`, prompt))}>Get feedback in ChatGPT</button>
           <button type="button" className="button-secondary" disabled={!answer.trim() || !prompt.trim() || globalDisabled} onClick={() => void prepareWrite("save_learning_attempt", { text: prompt.trim(), answer: answer.trim() })}>Save answer</button>
         </div>
+        </section>
+        <section className="card" aria-label="Questions to ask">
+          <h2>Questions to ask</h2>
+          <ul>{interviewerQuestions.map((question) => <li key={question}>{question}</li>)}</ul>
+          {state.entries.filter(({ kind }) => kind === "question").map((entry) => <SavedEntry key={entry.id} entry={entry} visit={visitEvidence} />)}
+          <button type="button" className="button-secondary" disabled={globalDisabled} onClick={() => void ask(interviewPrompt(
+            "Suggest three specific questions I can ask the interviewer. Link each to a finding or an evidence gap in this workspace, and explain what the answer could tell me. Distinguish facts from assumptions."
+          ))}>Tailor my questions</button>
+        </section>
+        <section className="card" aria-label="Saved prep">
+          <h2>Saved prep</h2>
+          {!state.entries.some(({ kind }) => kind === "finding" || kind === "learning_attempt") && <p>Approved findings and practice answers will appear here.</p>}
+          {state.entries.filter(({ kind }) => kind === "finding" || kind === "learning_attempt").map((entry) =>
+            <SavedEntry key={entry.id} entry={entry} visit={visitEvidence} />)}
+        </section>
       </div>}
 
       {view === "Studio" && <Studio
@@ -853,7 +928,9 @@ function ChangeDetails({ changes }: { changes?: Record<string, unknown> }) {
     ["Answer", changes.answer],
     ["Note", changes.note],
   ].filter((item): item is [string, string] => typeof item[1] === "string" && item[1].length > 0);
+  const sources = Array.isArray(changes.sources) ? changes.sources as { url: string; reason: string }[] : [];
   return <>{values.map(([label, value]) => <p key={label}><strong>{label}</strong><br />{value}</p>)}
+    {sources.length > 0 && <ul className="review-sources">{sources.map(({ url, reason }) => <li key={url}><strong>{url}</strong><br />{reason}</li>)}</ul>}
     {Array.isArray(changes.evidence) && <p>{changes.evidence.length} supporting passages attached.</p>}</>;
 }
 
@@ -886,6 +963,7 @@ function SavedEntry({ entry, visit }: { entry: Entry; visit: (evidence: Evidence
     <span className="kind">{entry.kind.replaceAll("_", " ")}</span>
     <p>{entry.text}</p>
     {entry.answer && <blockquote>{entry.answer}</blockquote>}
+    {entry.feedback && <p>{entry.feedback}</p>}
     {entry.evidence?.map((item) => <button key={`${item.sourceId}-${item.sectionId}`} type="button" className="text-link" onClick={() => visit(item)}>{item.title ?? "Open evidence"} <span aria-hidden="true">↗</span></button>)}
   </section>;
 }

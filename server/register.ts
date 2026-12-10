@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { McpServer, ResourceTemplate, type CallToolResult, type ToolAnnotations } from "@modelcontextprotocol/server";
 import { OpenAIExtensions, type OpenAIUiToolMetadata } from "@openai/mcp-extensions/server";
 import { z } from "zod";
-import { id, text, sourceRef, workspaceRef, sourceSchema, workspaceSchema, readingInput, readingSchema, previewChangesSchema, previewInput, passageSchema, relationshipSchema, entrySchema, sourceLinkSchema, searchMatchSchema, ResearchError } from "./contracts.js";
+import { id, text, sourceRef, workspaceRef, sourceSchema, workspaceSchema, readingInput, readingSchema, previewChangesSchema, previewInput, passageSchema, relationshipSchema, entrySchema, sourceLinkSchema, searchMatchSchema, importResultSchema, ResearchError } from "./contracts.js";
 import { Store, summarize } from "./store.js";
 import { RetrievalError } from "./retrieval.js";
 import { ASSET_CHUNK, PDF_BYTES } from "./paper-assets.js";
@@ -66,13 +66,14 @@ export function makeServer(store: Store, owner: string) {
     z.object({}), z.object({ workspaces: z.array(workspaceSchema) }), () => result({ workspaces: store.list(owner) }));
   tool("research_get_workspace", { title: "Read research workspace", description: "Use this when looking up a workspace's sources, saved evidence, questions, and reading position." },
     workspaceRef, stateSchema, ({ workspaceId }) => result(store.snapshot(owner, workspaceId)));
-  tool("research_open_workspace", { title: "Open LinkTrail", description: "Use this when the user wants the interactive LinkTrail reader. Pass an existing workspace ID if known. Set sourceId to open a saved source.",
+  tool("research_open_workspace", { title: "Open LinkTrail", description: "Open the interactive reader or set view to interview for the Interview Prep panel. Pass an existing workspace ID if known. Set sourceId to open a saved source in the reader.",
     meta: { ui: { resourceUri: APP_URI }, "openai/ui": uiMeta, "openai/outputTemplate": APP_URI } },
-    z.object({ workspaceId: id.optional(), sourceId: id.optional() }), stateSchema.extend({ openSourceId: id.optional() }),
-    ({ workspaceId, sourceId }) => {
+    z.object({ workspaceId: id.optional(), sourceId: id.optional(), view: z.literal("interview").optional() }),
+    stateSchema.extend({ openSourceId: id.optional(), openView: z.literal("interview").optional() }),
+    ({ workspaceId, sourceId, view }) => {
       const state = store.snapshot(owner, workspaceId);
       if (sourceId && state.workspace) store.source(owner, state.workspace.id, sourceId);
-      return result({ ...state, ...(sourceId ? { openSourceId: sourceId } : {}) });
+      return result({ ...state, ...(sourceId ? { openSourceId: sourceId } : view ? { openView: view } : {}) });
     });
   tool("research_get_source", { title: "Get source and section map", description: "Use this when opening a saved source version. The UI receives the full reader. The model receives the title and section anchors." },
     sourceRef, sourceSchema.extend({ sections: z.array(z.object({ id, heading: z.string(), anchor: z.string(), page: z.number().int().optional() })) }),
@@ -84,7 +85,7 @@ export function makeServer(store: Store, owner: string) {
     });
   tool("research_get_reader_asset", {
     title: "Load reader asset", description: "Deliver a chunk of a saved document or figure to the LinkTrail app.",
-    meta: { ui: { resourceUri: APP_URI, visibility: ["app"] } },
+    meta: { ui: { visibility: ["app"] } },
   }, sourceRef.extend({
     version: id, assetId: z.string().regex(/^(paper|figure-[1-6])$/),
     chunk: z.number().int().min(0).max(Math.ceil(PDF_BYTES / ASSET_CHUNK) - 1),
@@ -121,14 +122,14 @@ export function makeServer(store: Store, owner: string) {
   tool("research_resume_reading", { title: "Resume reading", description: "Use this to retrieve a workspace's opt-in reading position." },
     workspaceRef, z.object({ reading: readingSchema.nullable() }),
     ({ workspaceId }) => result({ reading: store.reading(owner, workspaceId) }));
-  tool("research_preview_write", { title: "Preview a research change", description: "Use this when the user wants to create a workspace, import a source, follow a link, or save an item. Preview only. User confirms the change from the reader through the returned preview, or opens LinkTrail to make the change.",
+  tool("research_preview_write", { title: "Preview a research change", description: "Preview a change for user confirmation in LinkTrail. For research discovery, use import_sources to review up to five public URLs together, each with a short reason. Supply workspaceId to add to an existing workspace, or payload.title and optional objective to create a new one with the sources in the same approval. Do not claim changes have been saved until confirmed and verified.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     meta: { ui: { resourceUri: APP_URI }, "openai/outputTemplate": APP_URI } },
     previewInput, z.object({ token: id, summary: z.string(), changes: previewChangesSchema, expiresAt: z.string() }),
     (args) => result(store.preview(owner, args)));
   tool("research_commit_write", { title: "Apply approved research change", description: "Apply a preview after the user confirms in the reader. Rechecks access and version.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true, idempotentHint: true }, meta: { ui: { visibility: ["app"] } } },
-    z.object({ token: id }), z.object({ workspaceId: id, sourceId: id.optional(), version: id.optional(), entryId: id.optional() }),
+    z.object({ token: id }), z.object({ workspaceId: id, sourceId: id.optional(), version: id.optional(), entryId: id.optional(), imports: z.array(importResultSchema).optional() }),
     async ({ token }) => result(await store.commit(owner, token)));
   tool("research_cancel_write", { title: "Cancel a research change", description: "Discard an uncommitted preview when the user closes or cancels it in the reader.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: true }, meta: { ui: { visibility: ["app"] } } },

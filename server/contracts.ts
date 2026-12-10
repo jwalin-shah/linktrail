@@ -6,9 +6,18 @@ export const workspaceRef = z.object({ workspaceId: id });
 export const sourceRef = workspaceRef.extend({ sourceId: id, version: id.optional() });
 const anchor = sourceRef.extend({ version: id, sectionId: id, passage: text });
 export const evidence = z.array(anchor).min(1).max(5);
+const listedSource = z.object({
+  url: z.url({ protocol: /^https?$/ }).max(2048),
+  reason: z.string().trim().min(1).max(300),
+});
 export const payloads = {
   create_workspace: z.object({ title: z.string().trim().min(1).max(100), objective: z.string().trim().max(3000).default("") }),
   import_source: z.object({ url: z.url({ protocol: /^https?$/ }).max(2048) }),
+  import_sources: z.object({
+    sources: z.array(listedSource).min(1).max(5),
+    title: z.string().trim().min(1).max(100).optional(),
+    objective: z.string().trim().max(3000).optional(),
+  }),
   follow_link: z.object({ sourceId: id, version: id, linkId: id }),
   save_highlight: anchor.omit({ workspaceId: true }).extend({ note: text.optional() }),
   save_question: z.object({ sourceId: id.optional(), version: id.optional(), sectionId: id.optional(), text, passage: text.optional() }),
@@ -21,16 +30,21 @@ export const previewChangesSchema = z.object({
   title: payloads.create_workspace.shape.title.optional(),
   objective: z.string().max(3000).optional(),
   url: payloads.import_source.shape.url.optional(),
+  sources: payloads.import_sources.shape.sources.optional(),
   sourceId: id.optional(), version: id.optional(), linkId: id.optional(), sectionId: id.optional(),
   text: text.optional(), passage: text.optional(), note: text.optional(),
   answer: text.optional(), feedback: text.optional(), evidence: evidence.optional(),
 });
 export const previewInput = z.object({
   workspaceId: id.optional(),
-  operation: z.enum(["create_workspace", "import_source", "follow_link", "save_highlight", "save_question", "save_finding", "save_hypothesis", "save_learning_attempt"]),
+  operation: z.enum(["create_workspace", "import_source", "import_sources", "follow_link", "save_highlight", "save_question", "save_finding", "save_hypothesis", "save_learning_attempt"]),
   payload: previewChangesSchema,
 });
 export type PreviewInput = z.infer<typeof previewInput>;
+export const importResultSchema = z.object({
+  url: z.string(), status: z.enum(["saved", "external", "failed"]),
+  sourceId: id.optional(), message: z.string().optional(),
+});
 export const readingInput = workspaceRef.extend({
   action: z.enum(["enable", "pause", "delete", "save"]),
   sourceId: id.optional(), version: id.optional(), sectionId: id.optional(),
