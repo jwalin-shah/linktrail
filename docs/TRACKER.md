@@ -79,19 +79,19 @@ Updated December 10, 2026. Submission deadline **4 p.m. Pacific**.
 - [x] Upgraded reading state to source/version/section progress with stable event deduplication, pre-navigation checkpoints, opt-in/pause/delete controls and no inferred-understanding claim. Added explicit write-preview cancellation and server-side reauthorization checks.
 - [x] Added pinned CI for typecheck, build, deterministic tests and package checks. The [workflow passed on `1534a00`](https://github.com/jwalin-shah/linktrail/actions/runs/48669938450).
 - [x] The registered tunnel started against the isolated public-fixture demo on port 3484. Local readiness and MCP initialization passed. Native ChatGPT independently exercised the private connection in the final demo and fresh-chat recovery.
-- [ ] Reopened Platform Plugins in Business / `pluginhackathon`. The latest **Upload Plugin** dialog showed a file chooser without the earlier identity prompt at this stage. Developer identity and upload acceptance remain unverified until a deployable ZIP can be tested.
+- [x] Verified the owner's ZIP upload in Business / `pluginhackathon`. Platform shows [LinkTrail 1.0.0 · Draft](https://platform.openai.com/plugins/manage/plugins_6b1b3481ef188191847bead64e2a7a64), **Needs attention**, and **Not published**. This version contains a private app reference and Platform shows no MCP servers connected.
 
 ## Next in order
 
-The owner selected an isolated DigitalOcean target with the existing Node Docker image, a new persistent database, a controlled HTTPS hostname and Auth0 subject to live compatibility testing. ChatGPT Sites can serve reviewed metadata pages. The prep templates and owner inputs are in the [deployment checklist](deployment-release-checklist.md). The private demo tunnel and database stay in place. Hosting, OAuth and draft acceptance remain pending.
+The owner approved the isolated DigitalOcean Droplet. The committed Node image and Caddy are running with a new empty Docker volume. [HTTPS health](https://linktrail-143-198-134-144.sslip.io/healthz) returned 200. The public MCP route returns 503 until Auth0 is ready. Platform has the uploaded local-reference draft. The hosted package and public listing setup are tracked in the [deployment checklist](deployment-release-checklist.md).
 
-- [ ] **Hosted authentication and persistence.** Configure the existing OAuth backend, confirm the HTTPS host, mount the persistent data directory, and verify authenticated access, user isolation and state after restart.
+- [ ] **Hosted authentication and persistence.** Configure Auth0 and verify authenticated access, user isolation and state after restart on the provisioned host.
 
 - [ ] **Remaining native acceptance checks.** Recheck the global sidebar entry, saved-resource mentions, context replacement and clearing, editable drafts, fresh Work widget mount and native reader fallback. The recorded private-tunnel workflow and its [verified chat IDs](THREAD-IDS.md) are complete.
-- [ ] **Stable draft endpoint.** Deploy on an approved HTTPS host with persistent storage and verified authentication. Run tool discovery and one authenticated end-to-end write/read on the live endpoint.
-- [ ] **Platform draft.** Developer identity verification blocked the earlier upload entry. The current dialog reaches file selection. Recheck identity requirements when testing the endpoint-linked ZIP. Build the endpoint-linked ZIP, upload as a draft after review, and record the actual draft ID/status. Public directory review is a separate optional step.
-- [x] **One-minute native demo.** The final question-led cut is 56.875 seconds and 2,060,454 bytes. It follows one native workflow from an empty workspace and live ACT PDF import to Figure 4, a synthetic check, a saved brief, and independent fresh-chat recovery. [Voiceover and rubric](submission-runbook.md#voiceover-for-the-final-cut).
-- [ ] **Final form.** Confirm team roster and name, use the verified thread IDs and feature copy, attach the demo, confirm the successful draft upload, and obtain owner review before submitting.
+- [ ] **Hosted MCP package and connection.** After Auth0 is ready, verify the public endpoint, build the package with the remote MCP declaration, and check whether Platform accepts it as a new version or requires a separate draft. Run tool discovery and one authenticated end-to-end write/read.
+- [x] **Platform draft ZIP upload.** Version 1.0.0 uploaded. The live Cerebral Valley form asks for the upload, and lists no directory-review requirement. Record the receipt as an upload only. Hosted readiness and the directory findings remain open.
+- [x] **One-minute native demo.** The smoother cut is 56.75 seconds and 2,013,078 bytes. It follows one native workflow from an empty workspace and live ACT PDF import to Figure 4, a synthetic check, a saved brief, and independent fresh-chat recovery. [Voiceover and rubric](submission-runbook.md#voiceover-for-the-final-cut).
+- [ ] **Final form.** Confirm the team roster and name, use the verified thread IDs and feature copy, attach the demo, confirm the observed draft ZIP upload, and obtain owner review before submitting.
 - [ ] **After the deadline gates.** Verify native deep links, or add file entrypoints, PDF anchors, hosted proactive discovery and Dots only if the core requirements are complete.
 
 ## Paper reader acceptance in ChatGPT
@@ -115,10 +115,11 @@ The owner selected an isolated DigitalOcean target with the existing Node Docker
 | Source/version/section reading continuity and write cancellation | Node and browser harnesses | PASS locally |
 | Local package template and ZIP entry checks | Package check and test archive | PASS |
 | Listing inputs | Plugin Eval | FAIL. Website, privacy and terms URLs missing. |
-| Hosted endpoint and draft ZIP acceptance | Platform | NOT TESTED. Stable endpoint pending. The latest file chooser leaves identity acceptance unverified. |
+| Draft ZIP upload | Platform | PASS. The local-reference package appears as version 1.0.0 · Draft. Review finds `.app.json`, absent listing URLs and absent icon. MCPs shows no connection. |
+| Hosted endpoint and OAuth | DigitalOcean and Platform | HTTPS `/healthz` 200. `/mcp` returns 503 until Auth0 is configured. Hosted tool scan and authenticated continuity are pending. |
 | Actual ChatGPT panel, message handling, @mentions and sidebar | Native ChatGPT | Private connection refresh, viewer, natural-language import, ACT PDF, contextual one-click explanation, Studio and Interview Prep verified. Plugin composer mention and fresh Work data readback verified. Saved-resource mentions, global sidebar entry and fresh Work widget mount pending. |
-| Native one-minute demo | Recorded native ChatGPT | PASS. 56.875 seconds, 2,060,454 bytes, 1920×1080 H.264 MP4. Voiceover script ready. |
-| Final form and receipt | Hackathon submission | PENDING. Requires successful Platform draft upload and owner review. |
+| Native one-minute demo | Recorded native ChatGPT | PASS. Smoother cut is 56.75 seconds, 2,013,078 bytes, 1920×1080 H.264 MP4. Voiceover script ready. |
+| Final form and receipt | Hackathon submission | PENDING. Draft ZIP upload is verified. Video, tool description, thread IDs and owner review remain. |
 | Dots/MCP Events | Native ChatGPT | NOT TESTED. Stretch scope. |
 
 [Submission thread IDs](THREAD-IDS.md) · [Copy-ready handoff](HANDOFF.md)

@@ -11,7 +11,7 @@ The Cerebral Valley deadline is **4 p.m. Pacific on December 10, 2026**. The liv
 | Project name | LinkTrail |
 | Codex/ChatGPT thread IDs | [Copy-ready verified IDs](THREAD-IDS.md), including both conversations used for the final demo. |
 | Specialty selections | Best Plugin Extension matches the visible passage action, editable workspace and Studio change. Best Use of MCP Spec is optional if the presenter explains a specific tool call and its safety check. |
-| Upload and recording evidence | Attach the 56.875-second native recording and check the draft-upload confirmation only after Platform accepts the ZIP. |
+| Upload and recording evidence | Attach the 56.75-second recut. The [Platform dashboard](https://platform.openai.com/plugins/manage/plugins_6b1b3481ef188191847bead64e2a7a64) verifies the owner's ZIP upload as version 1.0.0 · Draft. Directory review and hosted connection remain pending. |
 
 ## Private ChatGPT connection
 
@@ -73,7 +73,7 @@ The package has slots for real public review metadata through `LINKTRAIL_DEVELOP
 | Exact ZIP structure and archive integrity | PASS with a throwaway archive in the scratch directory. The test endpoint exercised archive layout only. |
 | Plugin Eval on the local manifest | FAIL. 53/100, three errors for absent website, privacy and terms URLs. One warning for the optional skills folder. Public-facing URLs were left unset pending real deployment. |
 | Intended hosted HTTPS connectivity and hosted authorization | NOT TESTED. Requires the actual LinkTrail deployment. |
-| Draft upload | PENDING. An earlier check hit developer verification. The current dialog reaches file selection. Platform acceptance still requires a deployable package and verification of the intended account. |
+| Draft upload | PASS. Platform shows the owner's local-reference ZIP as version 1.0.0 · Draft. It has no MCP connection and still has blocking directory-review findings. |
 | Sites as a host for this server | NOT TESTED. Official Sites hosting requires the Site owner to publish the Site to create its plugin. Compatibility with this SQLite volume and custom MCP extensions has not been validated. [Sites hosting Help Center](https://help.openai.com/en/articles/20001547-hosting-a-plugin-with-chatgpt-sites) |
 
 ## Demo and judging copy
@@ -86,7 +86,7 @@ The package has slots for real public review metadata through `LINKTRAIL_DEVELOP
 
 ### Voiceover for the final cut
 
-**LinkTrail-After-the-Cup-Slips.mp4** is 56.875 seconds and 2,060,454 bytes. It uses real native Brave captures from the [seed, reading, and save chat](https://chatgpt.com/c/6b1b2c96-38d4-83e8-9e0a-36de23c2d2cf) and [independent recovery chat](https://chatgpt.com/c/6b1b2f4f-1740-83e8-89b1-7c95aa8de19d). The first workspace started at zero sources. ChatGPT imported the original PDF from its public publisher without a pasted URL. Waits are shortened in the edit. The capture shows side-by-side reading and the fullscreen layout with ChatGPT floating over Studio. The existing export has captions for review.
+**LinkTrail-After-the-Cup-Slips-Recut.mp4** is 56.75 seconds and 2,013,078 bytes. It uses real native Brave captures from the [seed, reading, and save chat](https://chatgpt.com/c/6b1b2c96-38d4-83e8-9e0a-36de23c2d2cf) and [independent recovery chat](https://chatgpt.com/c/6b1b2f4f-1740-83e8-89b1-7c95aa8de19d). The first workspace started at zero sources. ChatGPT imported the original PDF from its public publisher without a pasted URL. Waits are shortened in the edit. The capture shows side-by-side reading and the fullscreen layout with ChatGPT floating over Studio. The export has captions and uses longer shots with short fades between scenes.
 
 | Time | On screen | Read aloud |
 | --- | --- | --- |
@@ -105,4 +105,4 @@ Record one take while watching the cut. Speak the table’s third column and lea
 | Technical execution | The app rejects mismatched evidence and validates the cited revision before saving. Fresh-chat readback returns the exact next question and original page. Codex helped implement and verify the integration. |
 | Live demo and originality | One question drives the same paper, labeled synthetic simulation, and saved next experiment through two conversations. |
 
-The broader Robocurve/XDOF evidence and Rhoda workspace are supporting examples for judge questions. Complete the roster and owner review. Keep the ZIP gate open until Platform actually accepts the draft. [Deployment and live checks](deployment-release-checklist.md)
+The broader Robocurve/XDOF evidence and Rhoda workspace are supporting examples for judge questions. Complete the roster and owner review. Use the accepted draft as the upload receipt and the native video as the working demo. [Deployment and live checks](deployment-release-checklist.md)

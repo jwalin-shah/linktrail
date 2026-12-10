@@ -1,6 +1,6 @@
 # Private hosted draft: deployment and release checklist
 
-This is a preparation runbook. No DigitalOcean, DNS, Auth0, ChatGPT Sites, or Platform changes have been made. The intended outcome is an authenticated remote MCP endpoint for a **private Platform draft**, plus a native ChatGPT test. This runbook does not authorize a public directory review or publication.
+The isolated DigitalOcean host is live with a health-only HTTPS endpoint. The intended outcome is an authenticated remote MCP endpoint for a **private Platform draft**, plus a native ChatGPT test. The owner's separately uploaded reference ZIP is already visible as a [Platform draft](https://platform.openai.com/plugins/manage/plugins_6b1b3481ef188191847bead64e2a7a64) without an MCP connection. Public directory review and publication require separate owner review.
 
 The private Secure MCP Tunnel remains the private/local test path. A hosted endpoint is a separate, isolated environment for Platform’s remote-server draft flow. Do not move the local database, local tunnel key, or private research records into this deployment.
 
@@ -12,18 +12,18 @@ The private Secure MCP Tunnel remains the private/local test path. A hosted endp
 - [`../deploy/plugin-auth.example.json`](../deploy/plugin-auth.example.json) is the public OAuth section for the plugin package. Replace the tenant and client ID, then keep the working copy outside the repository. It contains no client secret.
 - The default mounted database starts empty at `/data/linktrail.sqlite`. For the native hosted test, sign in as the dedicated demo user and create/import the public XDOF sources through LinkTrail tools. `npm run seed` defaults to `local-demo`; those records will not appear for an Auth0 user and must not be mistaken for hosted test data.
 
-These files have not been deployed or tested against live DigitalOcean, Caddy, Auth0, or ChatGPT services. Local syntax validation is recorded below when performed.
+The [approved San Francisco Droplet](https://cloud.digitalocean.com/droplets/628645801) is active. Its Docker Compose configuration validated and built the committed Node image. The provisional `linktrail-143-198-134-144.sslip.io` hostname resolves to the Droplet and serves a trusted TLS certificate. The host-only `compose.bootstrap.yaml` uses `Caddyfile.bootstrap` to allow only [HTTPS health](https://linktrail-143-198-134-144.sslip.io/healthz). `/mcp` returns 503. The deployment uses a fresh Docker volume and no private research data. Auth0 and Platform domain verification remain untested.
 
 ### Local validation of prepared files
 
 - Ruby YAML parsing accepted `deploy/compose.yaml`; Node parsed the OAuth JSON template; `git diff --check` passed.
 - `npm run package:plugin -- --check --auth-config deploy/plugin-auth.example.json` passed manifest, OAuth shape, and allowlist checks. It correctly reported that the real endpoint is still unconfigured and wrote no ZIP.
-- Docker Compose is not installed in this environment, so `docker compose config`, image build, Caddy parsing, container health, TLS, and runtime persistence were not verified.
+- Docker Compose is unavailable on the Mac. On the Droplet, Compose validation, image build, container health and TLS passed. A hosted authenticated persistence test still requires Auth0.
 
 ## Owner inputs still required
 
-1. DigitalOcean account/project, deployment region, acceptable spend/credit use, an owner-controlled domain, and the DNS account that can add an `A` record.
-2. A stable public IP assigned to the host. A DigitalOcean Reserved IP can be moved between Droplets; confirm its current cost and availability in the account before creating it. A Droplet’s ordinary address can change if the Droplet is replaced.
+1. The approved Droplet has a public IPv4 address. The provisional hostname is derived from that address. Verify Platform accepts the exact hostname for domain verification before treating it as the release address. A permanent hostname can use an owner-controlled domain and a reserved IP later.
+2. Confirm backup and retention choices for any data stored beyond the test workspace. The default volume survives app restarts and rebuilds on this Droplet.
 3. An isolated Auth0 tenant and dedicated test user. No Auth0 tenant, client, API, callback, or live token has been configured or verified.
 4. A support contact, privacy contact, publisher identity, retention/deletion policy, and reviewed product/legal copy for public metadata pages.
 5. OpenAI Platform access to create a private draft and complete any requested domain challenge. Developer identity verification may still be required by the Platform flow; draft creation is separate from public directory review.
@@ -104,23 +104,23 @@ OpenAI references: [submission and domain verification](https://developers.opena
 
 | Check | State | Evidence needed to mark passed |
 | --- | --- | --- |
-| Compose/Caddy deployment template | Prepared, not deployed | Owner runs `docker compose config`; host build starts and health check passes |
-| Persistent empty database | Configured in template, not live | New Docker volume has no imported private database; restart preserves test data |
-| DNS and HTTPS | Blocked on owner domain/host | Public DNS, valid certificate, HTTPS health and MCP metadata checks |
+| Compose/Caddy deployment template | Running on DigitalOcean | `docker compose config --quiet`, healthy app and running Caddy verified |
+| Persistent empty database | New Docker volume mounted | Authenticated test data survives container restart |
+| DNS and HTTPS | Provisional hostname resolves, trusted certificate and `/healthz` 200 verified | Verify Platform domain challenge on the exact host and MCP protected-resource metadata |
 | Auth0 runtime verifier | Fixture-tested in repo only | Live issuer/JWKS/audience/scope validation through ChatGPT login |
 | OAuth client and callback | Not configured | Platform flow accepts Auth0 client and exact callback; no client secret in ZIP |
 | Tool discovery and data isolation | Not tested on hosted endpoint | Authenticated native `tools/list`, negative-token checks, two-subject isolation |
 | Domain challenge | No token supplied yet | Exact token returned at the exact HTTPS challenge URL |
 | Public metadata pages | Draft copy only | Reviewed pages anonymously reachable at stable HTTPS URLs |
 | Plugin draft ZIP | Not generated for real endpoint | Archive validates, contains only allowlisted files, and has no credentials |
-| Platform draft | Not created | Platform returns a draft ID and draft state |
-| Private-tunnel native demo and recording | Verified | Demo and recovery IDs in [thread IDs](THREAD-IDS.md), 54.625-second MP4 in the local submission handoff |
+| Platform draft | Owner's reference ZIP uploaded | Version 1.0.0 · Draft verified. Remote MCP package and scan pending |
+| Private-tunnel native demo and recording | Verified | Demo and recovery IDs in [thread IDs](THREAD-IDS.md), 56.75-second MP4 in the local submission handoff |
 
 ## Current blockers
 
-1. The owner has not selected/approved a paid host, stable IP, domain, DNS changes, or data-volume/backup plan. Nothing has been provisioned.
+1. The provisional hostname has valid TLS. Platform has yet to verify domain control for it.
 2. No isolated Auth0 tenant, API audience, application, callback, or live ChatGPT OAuth flow has been configured. Auth0’s `resource` compatibility must be tested live.
-3. The Platform challenge token and owner-controlled domain are unavailable. The provided Caddy route is ready to serve the token when supplied.
+3. The Platform challenge token is unavailable. Enable the reviewed Caddy challenge route when deploying the real MCP configuration.
 4. Public page content, support/privacy contacts, publisher identity, and data policies require owner review and actual stable URLs.
-5. The app package is only a template until stable HTTPS endpoint/auth/page values exist. Platform identity checks and draft upload remain owner-side actions.
+5. The remote MCP package is a template until the endpoint, Auth0 and metadata values are ready. The existing local-reference draft has no MCP connection. OpenAI's initial-package rule may require a separate draft for the remote MCP package.
 6. Hosted native reading and persistence still require a separate authenticated test. The tracker records private-tunnel native evidence.
