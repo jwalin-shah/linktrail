@@ -22,6 +22,7 @@ test("model-initiated write preview opens the review app without committing", as
     await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${address.port}/mcp`)));
     const { tools } = await client.listTools();
     const previewTool = tools.find(({ name }) => name === "research_preview_write");
+    const briefPreviewTool = tools.find(({ name }) => name === "research_preview_conversation_brief");
     const commitTool = tools.find(({ name }) => name === "research_commit_write");
     const assetTool = tools.find(({ name }) => name === "research_get_reader_asset");
     const previewMetadata = previewTool?._meta as {
@@ -32,6 +33,10 @@ test("model-initiated write preview opens the review app without committing", as
     assert.equal(previewMetadata?.ui?.resourceUri, APP_URI);
     assert.equal(previewMetadata?.["openai/outputTemplate"], APP_URI);
     assert.equal(previewTool?.annotations?.readOnlyHint, false);
+    assert.ok(briefPreviewTool);
+    assert.equal(briefPreviewTool?._meta?.["openai/outputTemplate"], undefined);
+    assert.equal((briefPreviewTool?._meta as { ui?: unknown } | undefined)?.ui, undefined);
+    assert.equal(briefPreviewTool?.annotations?.readOnlyHint, false);
     assert.deepEqual(commitMetadata?.ui?.visibility, ["app"]);
     assert.deepEqual(assetTool?._meta?.ui, { visibility: ["app"] });
     assert.equal(assetTool?._meta?.["openai/outputTemplate"], undefined);
@@ -49,6 +54,49 @@ test("model-initiated write preview opens the review app without committing", as
     assert.equal(typeof previewData.token, "string");
     assert.equal(previewData.summary, "Create “Review before save”");
     assert.equal(store.list("test").length, 0);
+
+    const workspacePreview = await client.callTool({
+      name: "research_preview_write",
+      arguments: { operation: "create_workspace", payload: { title: "Brief correlation" } },
+    });
+    const workspaceCreation = await client.callTool({
+      name: "research_commit_write",
+      arguments: { token: (workspacePreview.structuredContent as { token: string }).token },
+    });
+    const workspaceId = (workspaceCreation.structuredContent as { workspaceId: string }).workspaceId;
+    const requestId = "412d82a0-0ed5-4b33-a8c5-04dc94d2063c";
+    const rejected = await client.callTool({
+      name: "research_preview_conversation_brief",
+      arguments: {
+        workspaceId, requestId,
+        payload: { title: "Reject unverifiable anchors", text: "A paraphrase offered as evidence.",
+          evidence: [{ workspaceId, sourceId: "missing", sectionId: "missing", version: "missing", passage: "Invented excerpt" }] },
+      },
+    });
+    assert.equal(rejected.isError, true);
+    assert.match(JSON.stringify(rejected.content), /research_get_passage/);
+    const briefPreview = await client.callTool({
+      name: "research_preview_conversation_brief",
+      arguments: {
+        workspaceId, requestId,
+        payload: { title: "Reviewable brief", text: "A concise research summary." },
+      },
+    });
+    assert.equal(briefPreview.isError, undefined);
+    const briefPreviewData = briefPreview.structuredContent as { token: string; operation: string };
+    assert.equal(briefPreviewData.operation, "save_conversation_brief");
+    const pending = await client.callTool({ name: "research_list_write_previews", arguments: { offset: 0 } });
+    const correlated = (pending.structuredContent as { reviews: { token: string; changes: { requestId?: string } }[] })
+      .reviews.find(({ token }) => token === briefPreviewData.token);
+    assert.equal(correlated?.changes.requestId, requestId);
+    const savedBrief = await client.callTool({
+      name: "research_commit_write", arguments: { token: briefPreviewData.token },
+    });
+    assert.equal(savedBrief.isError, undefined);
+    const reopened = await client.callTool({ name: "research_get_workspace", arguments: { workspaceId } });
+    const savedEntry = (reopened.structuredContent as { entries: { kind: string; requestId?: string }[] })
+      .entries.find(({ kind }) => kind === "conversation_brief");
+    assert.equal(savedEntry?.requestId, undefined);
   } finally {
     await client.close();
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

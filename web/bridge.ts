@@ -1,6 +1,7 @@
 import { App, applyDocumentTheme } from "@modelcontextprotocol/ext-apps";
 import { OpenAIExtensions } from "@openai/mcp-extensions/app";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { ASSET_CHUNK, PDF_BYTES } from "../shared/reader-limits.js";
 import type { Passage, PreviewData, Source, WorkspaceState } from "./types.js";
 
 const app = new App({ name: "LinkTrail", version: "0.1.0" });
@@ -59,10 +60,10 @@ export function connect(
   return app.connect().then(applyContext);
 }
 
-export async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<ToolReply<T>> {
+export async function call<T>(name: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<ToolReply<T>> {
   let result: CallToolResult;
   try {
-    result = await app.callServerTool({ name, arguments: args });
+    result = await app.callServerTool({ name, arguments: args }, signal ? { signal, timeout: 10_000 } : undefined);
   } catch (error) {
     if (error instanceof Error && /-32001: Unknown tool|Tool .+ not found/i.test(error.message)) {
       throw new Error(`ChatGPT could not find ${name}. Open LinkTrail’s settings, select Refresh tools, and reopen LinkTrail.`);
@@ -83,29 +84,70 @@ export async function getSource(workspaceId: string, sourceId: string, version?:
   return source;
 }
 
-export async function getReaderAsset(source: Source, assetId: string, mime: string, signal: AbortSignal) {
+export async function openReaderAsset(source: Source, assetId: string, mime: string, signal: AbortSignal) {
   async function load(chunk: number) {
     signal.throwIfAborted();
     const { meta } = await call("research_get_reader_asset", {
       workspaceId: source.workspaceId, sourceId: source.id, version: source.version, assetId, chunk,
-    });
+    }, signal);
     signal.throwIfAborted();
-    const asset = meta?.asset as { mime?: string; chunk?: number; data?: string; more?: boolean; count?: number } | undefined;
-    if (!asset || asset.mime !== mime || asset.chunk !== chunk || !asset.data || asset.data.length > 262_144 ||
-        typeof asset.count !== "number" || !Number.isInteger(asset.count) || asset.count <= chunk || asset.count > 31 ||
-        asset.more !== (chunk + 1 < asset.count)) {
+    const asset = meta?.asset as { mime?: string; chunk?: number; data?: string; more?: boolean; count?: number; totalBytes?: number } | undefined;
+    if (!asset || asset.mime !== mime || asset.chunk !== chunk || !asset.data || asset.data.length > ASSET_CHUNK / 3 * 4 ||
+        typeof asset.totalBytes !== "number" || !Number.isInteger(asset.totalBytes) || asset.totalBytes > PDF_BYTES ||
+        asset.count !== Math.ceil(asset.totalBytes / ASSET_CHUNK) || asset.count <= chunk || asset.more !== (chunk + 1 < asset.count)) {
       throw new Error("The reader asset was incomplete.");
     }
-    return { count: asset.count, bytes: Uint8Array.from(atob(asset.data), (byte) => byte.charCodeAt(0)) };
+    const bytes = Uint8Array.from(atob(asset.data), (byte) => byte.charCodeAt(0));
+    if (bytes.length !== Math.min(ASSET_CHUNK, asset.totalBytes - chunk * ASSET_CHUNK)) throw new Error("The reader asset was incomplete.");
+    return { totalBytes: asset.totalBytes, bytes };
   }
-  const first = await load(0);
-  const parts = [first.bytes];
-  while (parts.length < first.count) {
-    const batch = await Promise.all(Array.from({ length: Math.min(4, first.count - parts.length) }, (_, index) => load(parts.length + index)));
-    if (batch.some(({ count }) => count !== first.count)) throw new Error("The reader asset was incomplete.");
-    parts.push(...batch.map(({ bytes }) => bytes));
+  const { totalBytes, bytes: first } = await load(0);
+  const chunks = new Map([[0, Promise.resolve(first)]]);
+  const nextRead: Array<() => void> = [];
+  let activeReads = 0;
+  async function loadChunk(index: number) {
+    if (activeReads === 4) await new Promise<void>((resolve) => nextRead.push(resolve));
+    else activeReads++;
+    try {
+      const result = await load(index);
+      if (result.totalBytes !== totalBytes) throw new Error("The reader asset was incomplete.");
+      return result.bytes;
+    } finally {
+      const resume = nextRead.shift();
+      if (resume) resume();
+      else activeReads--;
+    }
   }
-  return parts;
+  function chunk(index: number) {
+    let bytes = chunks.get(index);
+    if (!bytes) {
+      bytes = loadChunk(index);
+      chunks.set(index, bytes);
+    }
+    return bytes;
+  }
+  async function read(begin: number, end: number) {
+    signal.throwIfAborted();
+    if (!Number.isSafeInteger(begin) || !Number.isSafeInteger(end) || begin < 0 || end <= begin || end > totalBytes) {
+      throw new Error("The reader requested an invalid asset range.");
+    }
+    const firstChunk = Math.floor(begin / ASSET_CHUNK);
+    const lastChunk = Math.floor((end - 1) / ASSET_CHUNK);
+    const parts = await Promise.all(Array.from({ length: lastChunk - firstChunk + 1 }, (_, index) => chunk(firstChunk + index)));
+    const output = new Uint8Array(end - begin);
+    for (const [index, part] of parts.entries()) {
+      const offset = (firstChunk + index) * ASSET_CHUNK;
+      const start = Math.max(begin, offset);
+      output.set(part.subarray(start - offset, Math.min(end - offset, part.length)), start - begin);
+    }
+    return output;
+  }
+  return { totalBytes, initial: first, read };
+}
+
+export async function getReaderAsset(source: Source, assetId: string, mime: string, signal: AbortSignal) {
+  const asset = await openReaderAsset(source, assetId, mime, signal);
+  return [await asset.read(0, asset.totalBytes)];
 }
 
 function contextParameters(passage: Passage | null) {

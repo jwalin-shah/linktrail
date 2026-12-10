@@ -7,6 +7,7 @@ from browser_check import fixture, rpc
 
 PDF = "https://arxiv.org/pdf/1709.10089v2"
 ACT = "https://arxiv.org/pdf/2304.13705"
+OPENVLA = "https://arxiv.org/pdf/2406.09246v3"
 ROBOHARM = "https://robocurve.org/roboharm/"
 
 
@@ -20,14 +21,16 @@ def check(base, port, screenshot=None):
     shortlist = call("research_preview_write", {"workspaceId": workspace_id, "operation": "import_sources", "payload": {
         "sources": [{"url": ROBOHARM, "reason": "Find a second evaluation method"},
                     {"url": PDF, "reason": "Inspect original manipulation frames and equations"},
-                    {"url": ACT, "reason": "Explore action chunking and feedback cadence"}],
+                    {"url": ACT, "reason": "Explore action chunking and feedback cadence"},
+                    {"url": OPENVLA, "reason": "Verify on-demand rendering of a larger original PDF"}],
     }})
     receipt = call("research_commit_write", {"token": shortlist["token"]})
-    assert [entry["status"] for entry in receipt["imports"]] == ["saved", "saved", "saved"]
+    assert [entry["status"] for entry in receipt["imports"]] == ["saved", "saved", "saved", "saved"]
     sources = call("research_get_workspace", {"workspaceId": workspace_id})["sources"]
     paper = next(item for item in sources if item["id"] == receipt["imports"][1]["sourceId"])
     roboharm = next(item for item in sources if item["id"] == receipt["imports"][0]["sourceId"])
     act = next(item for item in sources if item["id"] == receipt["imports"][2]["sourceId"])
+    openvla = next(item for item in sources if item["id"] == receipt["imports"][3]["sourceId"])
     ember = next(item for item in sources if "Ember-0" in item["title"])
 
     def evidence(source, heading):
@@ -61,6 +64,17 @@ def check(base, port, screenshot=None):
         if screenshot:
             page.screenshot(path=screenshot)
 
+        frame.get_by_role("button", name=openvla["title"], exact=True).click()
+        openvla_first = frame.locator('[data-pdf-page="1"]')
+        expect(openvla_first.locator("canvas")).to_have_attribute("aria-hidden", "false", timeout=30_000)
+        expect(openvla_first.locator(".textLayer")).to_contain_text("OpenVLA")
+        requested_chunks = page.evaluate("id => window.tools.filter(({name,args}) => name === 'research_get_reader_asset' && args.sourceId === id).map(({args}) => args.chunk)", openvla["id"])
+        assert len(set(requested_chunks)) < 50, requested_chunks
+        assert len(set(requested_chunks)) == len(requested_chunks), requested_chunks
+        frame.get_by_role("button", name="Page 12", exact=True).click()
+        expect(frame.locator('[data-pdf-page="12"] canvas')).to_have_attribute("aria-hidden", "false", timeout=30_000)
+        print(f"PASS 13.24 MB OpenVLA PDF first and later pages, {len(requested_chunks)} chunks requested at first page")
+
         frame.get_by_role("button", name=act["title"], exact=True).click()
         frame.get_by_role("button", name="Try action chunking in Studio").click()
         studio = frame.locator(".studio")
@@ -68,9 +82,8 @@ def check(base, port, screenshot=None):
         studio.get_by_role("button", name="Next step").click()
         studio.get_by_role("button", name="Next step").click()
         studio.get_by_label("Check and retry the grasp").check()
-        studio.get_by_role("button", name="Review and save prediction").click()
-        expect(frame.get_by_role("dialog", name="Review change")).to_contain_text("1 supporting passages")
-        frame.get_by_role("button", name="Confirm", exact=True).click()
+        studio.get_by_role("button", name="Save prediction").click()
+        expect(frame.get_by_role("dialog", name="Review change")).to_have_count(0)
         expect(frame.get_by_text("Saved to this workspace.")).to_be_visible()
         studio.get_by_role("button", name="Practice this in an interview").click()
         expect(frame.get_by_label("Practice question")).to_have_value("In an interview, explain how the feedback cadence differs from the action prediction horizon. How would you measure whether verification improves failed-grasp recovery?")

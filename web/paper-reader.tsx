@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { AnnotationMode, getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
+import { AnnotationMode, getDocument, GlobalWorkerOptions, PDFDataRangeTransport, TextLayer, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
 import workerScript from "pdfjs-dist/build/pdf.worker.min.mjs?raw";
-import { getReaderAsset } from "./bridge.js";
+import { ASSET_CHUNK, PDF_BUFFERED_BYTES } from "../shared/reader-limits.js";
+import { openReaderAsset } from "./bridge.js";
 import type { Section, Source } from "./types.js";
 import "./paper-reader.css";
 
@@ -29,24 +30,37 @@ export function PaperReader({ source }: { source: Source }) {
     const controller = new AbortController();
     let task: ReturnType<typeof getDocument> | undefined;
     let workerUrl: string | undefined;
-    let expired = false;
     let rendering = false;
-    const timer = window.setTimeout(() => {
-      expired = true;
+    function fail(message: string) {
+      if (controller.signal.aborted) return;
       controller.abort();
+      window.clearTimeout(timer);
       if (task) void task.destroy().catch(() => undefined);
-      setFailure(rendering ? "The PDF renderer did not respond in time." : "PDF delivery timed out.");
-    }, 25_000);
+      setPdf(undefined);
+      setFailure(message);
+    }
+    const timer = window.setTimeout(() => fail(rendering ? "The PDF renderer did not respond in time." : "PDF delivery timed out."), 25_000);
     async function load() {
       try {
-        const chunks = await getReaderAsset(source, "paper", PDF_MIME, controller.signal);
-        const buffer = await new Blob(chunks).arrayBuffer();
+        const asset = await openReaderAsset(source, "paper", PDF_MIME, controller.signal);
+        let input;
+        if (asset.totalBytes <= PDF_BUFFERED_BYTES) {
+          input = { data: await asset.read(0, asset.totalBytes) };
+        } else {
+          const range = new PDFDataRangeTransport(asset.totalBytes, asset.initial.slice());
+          range.requestDataRange = (begin, end) => {
+            void asset.read(begin, end).then((bytes) => {
+              if (!controller.signal.aborted) range.onDataRange(begin, bytes);
+            }).catch(() => fail("A portion of the PDF could not be loaded."));
+          };
+          input = { range, rangeChunkSize: ASSET_CHUNK, disableStream: true, disableAutoFetch: true };
+        }
         controller.signal.throwIfAborted();
         rendering = true;
         workerUrl = URL.createObjectURL(new Blob([workerScript], { type: "text/javascript" }));
         GlobalWorkerOptions.workerSrc = workerUrl;
         task = getDocument({
-          data: new Uint8Array(buffer),
+          ...input,
           enableXfa: false,
           maxImageSize: 6_000_000,
           canvasMaxAreaInBytes: 28_000_000,
@@ -58,8 +72,7 @@ export function PaperReader({ source }: { source: Source }) {
         if (loaded.numPages !== source.sections.length) throw new Error("PDF version does not match the reader.");
         if (!controller.signal.aborted) setPdf(loaded);
       } catch (error) {
-        if (controller.signal.aborted) return;
-        setFailure(rendering ? "The PDF renderer could not start in this view."
+        fail(rendering ? "The PDF renderer could not start in this view."
           : error instanceof Error && error.message.includes("Refresh tools") ? error.message : "The paper file could not be loaded.");
       } finally {
         window.clearTimeout(timer);
@@ -67,9 +80,9 @@ export function PaperReader({ source }: { source: Source }) {
     }
     void load();
     return () => {
+      if (task && !controller.signal.aborted) void task.destroy().catch(() => undefined);
       controller.abort();
       window.clearTimeout(timer);
-      if (task && !expired) void task.destroy().catch(() => undefined);
       if (workerUrl) URL.revokeObjectURL(workerUrl);
     };
   }, [source]);

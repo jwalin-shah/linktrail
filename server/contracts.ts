@@ -48,6 +48,7 @@ export const previewChangesSchema = z.object({
   text: text.optional(), passage: text.optional(), note: text.optional(),
   answer: text.optional(), feedback: text.optional(), evidence: evidence.optional(),
   nextQuestion: text.optional(), conversationUrl: conversationUrl.optional(),
+  requestId: z.string().uuid().optional(),
 });
 export const previewInput = z.object({
   workspaceId: id.optional(),

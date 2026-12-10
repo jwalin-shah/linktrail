@@ -12,14 +12,14 @@ Two tools can render the app. Most write operations are preview payload options 
 | --- | --- | --- |
 | Model and app | Discover and reopen work | `research_list_workspaces`, `research_get_workspace`, `research_open_workspace` |
 | Model and app | Retrieve indexed evidence | `research_get_source`, `research_list_source_links`, `research_search`, `research_get_passage`, `research_connections` |
-| Model and app | Retrieve progress and prepare a proposed change | `research_resume_reading`, `research_preview_write` |
+| Model and app | Retrieve progress and prepare a proposed change | `research_resume_reading`, `research_preview_write`, `research_preview_conversation_brief` |
 | Model and app | Add requested public URLs to a workspace that opted in | `research_import_public_sources` |
 | App | Load PDF/figure bytes and manage approved or opt-in actions | `research_get_reader_asset`, `research_commit_write`, `research_cancel_write`, `research_set_reading` |
 | App | Reopen or refresh pending changes, manage import consent, and detect workspace updates | `research_list_write_previews`, `research_refresh_write_preview`, `research_set_public_import_policy`, `research_get_workspace_version` |
 | App | Set the account's public-import default for new workspaces | `research_set_public_import_default` |
 | Host/app | Search saved workspace and source resources for composer mentions | `search_mentions` |
 
-`research_open_workspace` can open Read, Briefs, Interview Prep, Studio or Reviews. `research_preview_write` renders the inline review card. Sidebar/thread entrypoints and composer mentions are declared. ChatGPT controls when its surface appears. The private asset loader returns chunks to the reader and has no widget template. Opt-in public imports add only to existing workspaces and deduplicate by canonical URL. ChatGPT's host permission prompts are separate.
+`research_open_workspace` can open Read, Briefs, Interview Prep, Studio or Reviews. `research_preview_write` renders the inline review card for chat-started proposals. The Briefs view’s **Summarize and save** action uses the data-only `research_preview_conversation_brief`. The mounted app applies only the preview matching the active workspace and the exact request ID created by the click. The server verifies submitted source anchors. Chat-started proposals and failed saves remain reviewable. Sidebar/thread entrypoints and composer mentions are declared. ChatGPT controls when its surface appears. The private asset loader returns chunks to the reader and has no widget template. Opt-in public imports add only to existing workspaces and deduplicate by canonical URL. ChatGPT's host permission prompts are separate.
 
 ## Events and Dots
 

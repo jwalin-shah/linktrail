@@ -33,8 +33,8 @@ def check(base):
         assert context["passage"] == exact and context["originalUrl"].endswith("/study.pdf")
         assert context["sectionId"] and context["version"] and context["workspaceId"] and context["sourceId"]
         frame.get_by_role("button", name="Save highlight").click()
-        expect(frame.get_by_role("dialog", name="Review change")).to_contain_text(exact)
-        frame.get_by_role("button", name="Confirm", exact=True).click()
+        expect(frame.get_by_text("Saved to this workspace.")).to_be_visible()
+        expect(frame.get_by_role("dialog", name="Review change")).to_have_count(0)
         second.scroll_into_view_if_needed()
         expect(second.locator("canvas")).to_have_attribute("aria-hidden", "false", timeout=15_000)
         assert second.locator(".textLayer").inner_text().find("Beta page") >= 0

@@ -83,7 +83,7 @@ export function Studio({ disabled, savePrediction, askQuestion, sourceContext }:
           <div className="button-row">
             <button type="button" className="button-primary" disabled={!prediction} onClick={() => setRevealed(true)}>Reveal</button>
             <button type="button" className="button-secondary" disabled={!prediction || disabled}
-              onClick={() => savePrediction(question, answer)}>Review and save prediction</button>
+              onClick={() => savePrediction(question, answer)}>Save prediction</button>
           </div>
           {revealed && <p role="status">{prediction === outcome ? "Your prediction matches this illustrative trace." : "This illustrative trace takes a different path."} Continue to see the next step.</p>}
         </>}

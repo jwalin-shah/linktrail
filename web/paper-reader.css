@@ -18,7 +18,7 @@
   position: relative;
   background: #fff;
   border-radius: 2px;
-  box-shadow: 0 0 0 1px var(--line);
+  box-shadow: 0 0 0 1px var(--line), 0 10px 30px var(--shadow);
 }
 
 .paper-stage canvas {
@@ -72,7 +72,7 @@
 }
 
 .paper-stage .textLayer .markedContent { display: contents; }
-.paper-stage .textLayer ::selection { color: transparent; background: #3883d466; }
+.paper-stage .textLayer ::selection { color: transparent; background: #91C5A488; }
 
 .figure-reader-image {
   display: block;

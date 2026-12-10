@@ -49,7 +49,7 @@ export class RetrievalError extends Error {
   }
 }
 
-const MAX_BYTES = 2_000_000;
+const MAX_HTML_BYTES = 5_000_000;
 const MAX_RENDERED = 320_000;
 const MAX_SECTIONS = 120;
 const MAX_LINKS = 450;
@@ -393,7 +393,7 @@ async function readBytes(res: IncomingMessage, maxBytes: number) {
 }
 
 async function readBody(res: IncomingMessage) {
-  const body = await readBytes(res, MAX_BYTES);
+  const body = await readBytes(res, MAX_HTML_BYTES);
   const charset = res.headers["content-type"]?.match(/charset=["']?([\w-]+)/i)?.[1] || "utf-8";
   try {
     return new TextDecoder(charset).decode(body);
@@ -401,6 +401,8 @@ async function readBody(res: IncomingMessage) {
     return body.toString("utf8");
   }
 }
+
+const pdfTooLarge = `This PDF exceeds the ${PDF_BYTES / 1_000_000} MB reader limit. Open the original to read it.`;
 
 async function retrievePdf(res: IncomingMessage, originalUrl: string, url: URL, parentSignal: AbortSignal): Promise<RetrievedSource> {
   try {
@@ -411,7 +413,7 @@ async function retrievePdf(res: IncomingMessage, originalUrl: string, url: URL, 
     return title ? { ...pdf, title } : pdf;
   } catch (error) {
     return external(originalUrl, url, "pdf", error instanceof RetrievalError && error.code === "too_large"
-      ? "This PDF exceeds the 6 MB reader limit. Open the original to read it."
+      ? pdfTooLarge
       : "This PDF could not be retrieved. Open the original to check access.");
   }
 }
@@ -420,7 +422,7 @@ export async function preparePdf(body: Buffer, originalUrl: string, url: URL, pa
   const fallback = (message: string) => external(originalUrl, url, "pdf", message);
   const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(8_000)]);
   try {
-    if (body.length > PDF_BYTES) return fallback("This PDF exceeds the 6 MB reader limit. Open the original to read it.");
+    if (body.length > PDF_BYTES) return fallback(pdfTooLarge);
     if (body.toString("ascii", 0, 5) !== "%PDF-") {
       return fallback("The original did not return a readable PDF. Open the original to check access.");
     }
@@ -560,7 +562,15 @@ export async function retrieveSource(rawUrl: string): Promise<RetrievedSource> {
         res.destroy();
         return external(originalUrl, url, type, "Open the original to view this format.");
       }
-      const body = await readBody(res);
+      let body;
+      try {
+        body = await readBody(res);
+      } catch (error) {
+        if (error instanceof RetrievalError && error.code === "too_large") {
+          return external(originalUrl, url, type, "This page is too large to index. Open the publisher’s page for the full report.");
+        }
+        throw error;
+      }
       return await htmlSource(contentType === "text/plain" ? `<main><pre>${escapeHtml(body)}</pre></main>` : body, url, originalUrl, type, signal);
     }
     throw new RetrievalError("unavailable", "The source exceeds the redirect limit or has an incomplete redirect.");

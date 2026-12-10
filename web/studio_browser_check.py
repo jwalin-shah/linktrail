@@ -1,4 +1,4 @@
-"""Exercise the Studio trace and approved practice persistence in the MCP host harness."""
+"""Exercise the Studio trace and direct practice persistence in the MCP host harness."""
 from playwright.sync_api import expect, sync_playwright
 
 from browser_check import fixture
@@ -45,10 +45,8 @@ def check(base):
         frame.get_by_label("Check and retry the grasp").check()
         frame.get_by_role("button", name="Reveal", exact=True).click()
         expect(frame.get_by_role("status").filter(has_text="matches")).to_be_visible()
-        frame.get_by_role("button", name="Review and save prediction").click()
-        dialog = frame.get_by_role("dialog", name="Review change")
-        expect(dialog).to_contain_text("checks and retries")
-        dialog.get_by_role("button", name="Confirm", exact=True).click()
+        frame.get_by_role("button", name="Save prediction").click()
+        expect(frame.get_by_role("dialog", name="Review change")).to_have_count(0)
         expect(frame.get_by_text("Saved to this workspace.")).to_be_visible()
         frame.get_by_role("button", name="Next step").click()
         expect(frame.get_by_role("heading", name="Check and retry")).to_be_visible()
@@ -66,7 +64,7 @@ def check(base):
         frame.get_by_role("button", name="Updates", exact=True).click()
         expect(frame.get_by_text("The robot checks and retries the grasp.")).to_be_visible()
         assert not errors, errors
-        print("PASS synthetic chunk comparison, verifier and threshold branches, review/save and independent readback at 390px")
+        print("PASS synthetic chunk comparison, verifier and threshold branches, direct save and independent readback at 390px")
         browser.close()
 
 

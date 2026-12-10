@@ -1,9 +1,8 @@
 import { Worker } from "node:worker_threads";
 import sharp from "sharp";
 
-export const PDF_BYTES = 6_000_000;
+export { PDF_BYTES, ASSET_CHUNK } from "../shared/reader-limits.js";
 export const FIGURE_INPUT_BYTES = 1_500_000;
-export const ASSET_CHUNK = 196_608;
 
 export type ReaderAsset = {
   id: string;

@@ -8,7 +8,7 @@ Longer-term product direction and proposed acceptance tests: [Knowledge architec
 
 [XDOF continuity demo](xdof-demo.md) lays out the evidence, conversation brief and fresh-chat readback for a one-minute recording.
 
-[Plugin surfaces](plugin-surfaces.md) records the live 21-tool inventory, tunnel versus hosted submission, and Events/Dot acceptance gates.
+[Plugin surfaces](plugin-surfaces.md) records the 22-tool inventory, tunnel versus hosted submission, and Events/Dot acceptance gates.
 
 ## Native QA run on December 10
 
@@ -21,13 +21,17 @@ Longer-term product direction and proposed acceptance tests: [Knowledge architec
 - **Website and fresh chat.** Native ChatGPT rendered RoboHarm's source sections, scoring text, publisher link and linked-source shelf. The Robocurve job-to-RoboHarm link and Back passed in the browser harness. A fresh native Work chat discovered the LinkTrail composer mention and read the existing QA workspace and ACT source through LinkTrail. The activity showed the open operation, but the host displayed only the chat response in that view. [Open ACT PDF, native QA chat](https://chatgpt.com/c/6b1b1ab4-4a6c-83e8-a71a-4e897f17ca87)
 - **Continuity.** The native **Summarize this chat** action prepared an editable request, then ChatGPT returned a review for a brief with one exact saved-source anchor. Approved it and independently read the brief from MCP. A second fresh Work chat retrieved the title, next question and ACT page 3 from the same workspace without the prior conversation being pasted. [Fresh brief recovery](https://chatgpt.com/c/6b1b1c9e-c8c4-83e8-80f1-1ddc6a238824)
 
-The reader directly carries PDF files up to 6,000,000 bytes and 60 pages, with up to 400,000 bytes of extracted text, 192 KiB per asset chunk, four concurrent chunk calls after the initial metadata response, an eight-second index budget, and a 25-second client load budget. It paints pages near the viewport. Original links are retained for supported publisher HTML fallbacks and external-only results.
+The reader accepts public PDFs up to 14,000,000 bytes and 60 pages, with up to 400,000 bytes of extracted text, 192 KiB per chunk, up to four concurrent chunk calls, and an eight-second index budget. PDFs over 6,000,000 bytes use on-demand asset loading. The reader keeps the original link and offers the extracted text or publisher HTML when available.
+
+- **Larger native PDFs.** After refreshing LinkTrail in Brave, opened the 13.24 MB OpenVLA PDF in native ChatGPT and verified original pages 1 and 12 and their selectable text. The isolated browser harness additionally counted 18 of 68 chunks before page one painted. The 6.19 MB Diffusion Policy PDF indexed through the live local MCP.
+- **Robocurve collection.** The private Robocurve workspace has 22 source records, including all 13 entries from the official index, plus the role, evaluation harness, task rubric, benchmark catalog, run browser and a linked paper PDF. The existing oversized AutoEval paper is an original-only link. Local MCP readback verified the Interview Prep brief and two evidence-backed practice questions. [Source inventory](robocurve-research.md)
+- **Rhoda continuation.** The supplied native DVA chat showed five existing sources and a generic brief review during exploration. Local MCP independently confirmed the five sources and saved **Generalization and emerging robot capabilities** with the Rhoda inverse-dynamics section, OpenVLA page 22, and the next question about testing separated recognition, planning and physical completion across DVA, VLA and WAM. Automatic public imports are enabled in Rhoda and as the preference for new workspaces.
 
 The in-panel practice flow uses a question template selected from saved source text or the current passage. It displays the evidence, offers a self-check, and can save the answer with versioned provenance. Model feedback remains a separate ChatGPT action. Refresh the native plugin after the reader resource URI change.
 
-Pending writes now have a recoverable Reviews view and an inline review card. The workspace can opt in to automatic additions of requested public links only; writes such as briefs retain review. Refresh the plugin to discover the new tool descriptors and reader resource.
+Explicit in-app saves for highlights, questions, hypotheses, Studio predictions and practice answers apply immediately. The Briefs view requests a summary in ChatGPT and commits only its own correlated request. Chat-started proposals have a recoverable Reviews view and inline review card. A workspace can opt in to automatic additions of requested public links. Refresh the plugin to discover the new tool descriptors and reader resource.
 
-The personal public-import default applies to new workspaces, while existing ones retain their explicit setting. Import receipts distinguish indexed content, original-only fallbacks and failures, with direct navigation and individual retry where applicable. A local live batch retrieved a public robotics PDF, retained an oversized OpenVLA PDF as an original link, and refused an invalid destination without discarding either successful result.
+The personal public-import default applies to new workspaces, while existing ones retain their explicit setting. Import receipts distinguish indexed content, original-only fallbacks and failures, with direct navigation and individual retry where applicable. The live local batch test separates indexed content, an original-only fallback above the configured reader budget, and failure without discarding successful results.
 
 [First use and reference patterns](first-use-and-reference-patterns.md) gives the teaching-and-reopen workflow and concrete checks drawn from the public Bits & Bolts and MCP Apps examples.
 
@@ -103,7 +107,7 @@ Deployment decision: Sites supports workspace MCP plugins, but the as-is LinkTra
 | Tool discovery and live end-to-end write/read | MCP Inspector and local MCP integration tests | PASS. 0 errors; one SDK-generated mention-schema warning. |
 | Selection context including original URL and resolved URL, no automatic message, user-triggered draft, cancel, save/reopen | Browser with emulated MCP Apps host and real backend | PASS |
 | Linked arXiv abstract, versioned HTML, section jump, selection, and PDF fallback | Browser with emulated MCP Apps host and real backend | PASS |
-| Original PDF pages, selectable text, page/version selection, figures and fallback | Browser harness and native ChatGPT | Harness PASS. Native ACT original pages 1–3 and figure verified. Native exact selection and fallback still pending. |
+| Original PDF pages, selectable text, page/version selection, figures and fallback | Browser harness and native ChatGPT | Harness PASS. Native ACT pages 1–3, Figure 3, exact selection and grounded answer verified. Native OpenVLA pages 1 and 12 verified. Native fallback still pending. |
 | Unrelated-topic connections; evidence versus suggestions/hypotheses | Node integration tests | PASS |
 | Source/version/section reading continuity and write cancellation | Node and browser harnesses | PASS locally |
 | Local package template and ZIP entry checks | Package check and test archive | PASS |

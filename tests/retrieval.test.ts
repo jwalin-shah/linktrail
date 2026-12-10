@@ -96,18 +96,22 @@ test("uses the publisher paper title when the ACT PDF has no title metadata", { 
   assert.ok(source.assets?.some(({ id }) => id === "paper"));
 });
 
-test("keeps the original oversized PDF and reads the same arXiv revision in publisher HTML", { skip: !live, timeout: 20_000 }, async () => {
-  const original = "https://arxiv.org/pdf/2303.04137v5";
-  const source = await retrieveSource(original);
-  assert.equal(source.status, "retrieved");
-  assert.equal(source.type, "paper");
-  assert.equal(source.originalUrl, original);
-  assert.equal(source.canonicalUrl, "https://arxiv.org/html/2303.04137v5");
-  assert.match(source.message ?? "", /publisher’s HTML/);
-  assert.match(source.title, /Diffusion Policy/);
-  assert.ok(source.sections.length > 5);
-  assert.ok(source.figures?.length);
-  assert.ok(!source.assets?.some(({ id }) => id === "paper"));
+test("indexes the original Diffusion Policy and OpenVLA PDFs above the former 6 MB cap", { skip: !live, timeout: 20_000 }, async () => {
+  const variants = [
+    ["https://arxiv.org/pdf/2303.04137v5", /Diffusion Policy/],
+    ["https://arxiv.org/pdf/2406.09246v3", /OpenVLA/],
+  ] as const;
+  for (const [original, title] of variants) {
+    const source = await retrieveSource(original);
+    assert.equal(source.status, "retrieved");
+    assert.equal(source.type, "pdf");
+    assert.equal(source.originalUrl, original);
+    assert.match(source.title, title);
+    assert.ok(source.sections.length > 5);
+    const asset = source.assets?.find(({ id }) => id === "paper");
+    assert.ok(asset);
+    assert.ok(Buffer.byteLength(asset.base64, "base64") > 6_000_000);
+  }
 });
 
 test("retrieves live job posting and follows verified source links", { skip: !live, timeout: 40_000 }, async () => {
@@ -134,6 +138,13 @@ test("retrieves live job posting and follows verified source links", { skip: !li
   assert.equal(github.canonicalUrl, "https://github.com/robocurve/inspect-robots");
   assert.equal(paper.type, "paper");
   assert.match(paper.title, /The Bitter Lesson Comes to Robotics/);
+});
+
+test("indexes source text from the larger Robocurve benchmark report", { skip: !live, timeout: 20_000 }, async () => {
+  const source = await retrieveSource("https://robocurve.org/gpt-6-sol-robodojo-rc-tier-1/");
+  assert.equal(source.status, "retrieved");
+  assert.match(source.title, /GPT-6 Sol.*RoboDojo/i);
+  assert.ok(source.sections.some(({ text }) => /grading|graded/i.test(text)));
 });
 
 test("offers a source-owned fallback for a missing page", { skip: !live, timeout: 20_000 }, async () => {

@@ -120,6 +120,14 @@ window.addEventListener("message", async ({ source, data }) => {
       }
       case "ui/message":
         window.messages.push(params);
+        const userText = params.content?.map(item => item.text ?? "").join("\\n") ?? "";
+        const briefRequest = /Use research_preview_conversation_brief with workspaceId "([^"]+)" and requestId "([^"]+)"/.exec(userText);
+        if (briefRequest && params._meta?.["openai/message"]?.send === true) {
+          window.setTimeout(() => void tool("research_preview_conversation_brief", {
+            workspaceId: briefRequest[1], requestId: briefRequest[2],
+            payload: { title: "UI initiated brief", text: "A brief returned to the mounted LinkTrail app." },
+          }), 900);
+        }
         return respond(id, {});
       case "ui/open-link":
         window.openLinks.push(params);
@@ -247,9 +255,8 @@ def check(base, port, screenshot):
 
         frame.get_by_role("button", name="New workspace").click()
         frame.get_by_label("Title", exact=True).fill("Browser verification")
-        frame.get_by_role("button", name="Review workspace").click()
-        expect(frame.get_by_role("dialog", name="Review change")).to_be_visible()
-        frame.get_by_role("button", name="Confirm", exact=True).click()
+        frame.get_by_role("button", name="Create workspace").click()
+        expect(frame.get_by_role("dialog", name="Review change")).to_have_count(0)
         expect(frame.get_by_role("heading", name="Browser verification", exact=True)).to_be_visible()
         frame.get_by_role("button", name="Robocurve", exact=False).first.click()
         expect(frame.get_by_role("heading", name="Robocurve", exact=True)).to_be_visible()
@@ -306,7 +313,13 @@ def check(base, port, screenshot):
         print("PASS selection context, one-click explanation, optional editable message, host removal, and app clearing")
 
         exact = select_passage(frame)
-        frame.get_by_role("button", name="Save highlight").click()
+        page.evaluate("""async anchor => {
+          const result = await window.runTool('research_preview_write', {
+            workspaceId: anchor.workspaceId, operation: 'save_highlight',
+            payload: { sourceId: anchor.sourceId, version: anchor.version, sectionId: anchor.sectionId, passage: anchor.passage },
+          });
+          notify('ui/notifications/tool-result', result);
+        }""", context)
         expect(frame.get_by_role("dialog", name="Review change")).to_contain_text(exact)
         frame.get_by_role("button", name="Cancel").click()
         expect(frame.get_by_role("dialog", name="Review change")).to_have_count(0)
@@ -318,10 +331,18 @@ def check(base, port, screenshot):
         frame.get_by_role("button", name="Read", exact=True).click()
         exact = select_passage(frame)
         frame.get_by_role("button", name="Save highlight").click()
-        frame.get_by_role("button", name="Confirm", exact=True).click()
+        expect(frame.get_by_role("dialog", name="Review change")).to_have_count(0)
         frame.get_by_role("button", name="Updates").click()
         expect(frame.locator(".view-panel .card")).to_have_count(1)
         expect(frame.locator(".view-panel .card")).to_contain_text(exact)
+
+        frame.get_by_role("button", name="Learn", exact=True).click()
+        frame.get_by_label("What would you like to understand?").fill("How should we verify task completion independently?")
+        frame.get_by_role("button", name="Save question").click()
+        expect(frame.get_by_role("dialog", name="Review change")).to_have_count(0)
+        frame.get_by_role("button", name="Updates").click()
+        expect(frame.locator(".view-panel .card")).to_have_count(2)
+        expect(frame.locator(".view-panel .card").filter(has_text="How should we verify task completion independently?")).to_be_visible()
 
         frame.get_by_role("button", name="Connections", exact=True).click()
         expect(frame.get_by_text("XDOF", exact=True).last).to_be_visible(timeout=15_000)
@@ -329,18 +350,17 @@ def check(base, port, screenshot):
         if screenshot:
             page.screenshot(path=str(screenshot))
         frame.get_by_role("button", name="Save a hypothesis").click()
-        frame.get_by_role("button", name="Review hypothesis").click()
-        frame.get_by_role("button", name="Confirm", exact=True).click()
+        frame.get_by_role("button", name="Save hypothesis").click()
+        expect(frame.get_by_role("dialog", name="Review change")).to_have_count(0)
         frame.get_by_role("button", name="Practice the interview question").click()
         expect(frame.get_by_role("button", name="Get feedback in ChatGPT")).to_be_disabled()
         frame.get_by_label("Your independent answer").fill("Compare an independent external task-state signal against the model's terminal decision.")
         frame.get_by_role("button", name="Save answer").click()
-        frame.get_by_role("button", name="Confirm", exact=True).click()
         frame.get_by_role("button", name="Updates").click()
-        expect(frame.locator(".view-panel .card")).to_have_count(3)
+        expect(frame.locator(".view-panel .card")).to_have_count(4)
         reading = rpc(port, "tools/call", {"name": "research_get_workspace", "arguments": {"workspaceId": context["workspaceId"]}})
         kinds = {entry["kind"] for entry in reading["structuredContent"]["entries"]}
-        assert kinds == {"highlight", "hypothesis", "learning_attempt"}, kinds
+        assert kinds == {"highlight", "question", "hypothesis", "learning_attempt"}, kinds
         print("PASS canceled write, saved highlight, XDOF evidence, hypothesis, independent practice, backend persistence")
 
         frame.get_by_role("button", name="Read", exact=True).click()
@@ -375,7 +395,7 @@ def check(base, port, screenshot):
         expect(frame.get_by_role("dialog", name="Review change")).to_contain_text("terminal flag")
         frame.get_by_role("button", name="Confirm", exact=True).click()
         frame.get_by_role("button", name="Updates").click()
-        expect(frame.locator(".view-panel .card")).to_have_count(4)
+        expect(frame.locator(".view-panel .card")).to_have_count(5)
         print("PASS model-initiated preview and explicit confirmation")
 
         frame.get_by_text("Public source imports", exact=True).click()
@@ -405,7 +425,6 @@ def check(base, port, screenshot):
         expect(frame.get_by_label("Practice question")).to_have_value("A customer reports duplicate emails from a workflow. How would you contain the problem, verify the fix and prevent it from recurring?")
         frame.get_by_label("Your independent answer").fill("Pause the workflow, inspect execution IDs, and test with a controlled retry.")
         frame.get_by_role("button", name="Save answer").click()
-        frame.get_by_role("button", name="Confirm", exact=True).click()
         expect(frame.get_by_role("region", name="Saved prep")).to_contain_text("controlled retry")
         page.goto(f"{base}/?workspace=Interview+prep+check&interview=1")
         expect(frame.get_by_role("region", name="Saved prep")).to_contain_text("controlled retry", timeout=20_000)
@@ -420,8 +439,6 @@ def check(base, port, screenshot):
         expect(frame.get_by_text("Did you answer the question directly?")).to_be_visible()
         assert page.evaluate("window.messages.length") == 0
         frame.get_by_role("button", name="Save answer").click()
-        expect(frame.get_by_role("dialog", name="Review change")).to_contain_text("1 supporting passages")
-        frame.get_by_role("button", name="Confirm", exact=True).click()
         expect(frame.get_by_role("region", name="Saved prep")).to_contain_text("independent observation")
         xdo_workspaces = rpc(port, "tools/call", {"name": "research_list_workspaces"})["structuredContent"]["workspaces"]
         xdo_id = next(w["id"] for w in xdo_workspaces if w["title"] == "XDOF")
@@ -449,6 +466,14 @@ def check(base, port, screenshot):
         draft = page.evaluate("window.messages[0]")
         assert "observable task outcomes" in draft["content"][0]["text"]
         assert draft["_meta"]["openai/message"]["send"] is False
+        frame.get_by_role("button", name="Summarize and save").click()
+        expect(frame.locator(".brief").get_by_text("UI initiated brief", exact=True)).to_be_visible()
+        sent = page.evaluate("window.messages.at(-1)")
+        assert sent["_meta"]["openai/message"] == {"target": "active", "send": True}
+        assert page.evaluate("window.tools.some(item => item.name === 'research_preview_conversation_brief')")
+        assert page.evaluate("window.tools.filter(item => item.name === 'research_commit_write').length === 1")
+        expect(frame.get_by_role("dialog", name="Review change")).to_have_count(0)
+        print("PASS Briefs action saves its exact correlated brief through the mounted app")
         print("PASS approved conversation brief, independent workspace reopen, and editable continuation draft")
 
         page.evaluate("""async workspaceId => {

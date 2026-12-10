@@ -152,6 +152,10 @@ function LinkTrail() {
   const [prompt, setPrompt] = useState("");
   const [answer, setAnswer] = useState("");
   const [practiceEvidence, setPracticeEvidence] = useState<PracticeEvidence>();
+  const briefSurfaceVersion = useRef(0);
+  const displayedBriefReview = useRef<{ requestId: string; workspaceId: string } | null>(null);
+  const briefActionInFlight = useRef(false);
+  const committingBriefs = useRef(new Set<string>());
   useEffect(() => {
     const query = window.matchMedia(narrowNavigationQuery);
     function onResize(event: MediaQueryListEvent) {
@@ -174,6 +178,13 @@ function LinkTrail() {
   const existingWorkspace = state.workspace?.id;
   const workspaceRef = useRef(existingWorkspace);
   workspaceRef.current = existingWorkspace;
+  useEffect(() => { briefSurfaceVersion.current += 1; }, [view, existingWorkspace]);
+  useEffect(() => {
+    const review = displayedBriefReview.current;
+    if (!review || (view === "Briefs" && existingWorkspace === review.workspaceId)) return;
+    displayedBriefReview.current = null;
+    setPreview((current) => current?.changes.requestId === review.requestId ? undefined : current);
+  }, [existingWorkspace, view]);
   readingSection.current = sectionId;
   progressContext.current = { source, view,
     trackingId: source?.workspaceId === existingWorkspace && state.reading?.enabled ? state.reading.trackingId : undefined };
@@ -625,6 +636,7 @@ function LinkTrail() {
 
   async function commit(change: Preview) {
     const result = await call<CommitResult>("research_commit_write", { token: change.token });
+    if (displayedBriefReview.current?.requestId === change.changes.requestId) displayedBriefReview.current = null;
     setPreview((current) => current?.token === change.token ? undefined : current);
     await change.after(result.data);
     if (view === "Reviews") await loadReviews();
@@ -634,6 +646,7 @@ function LinkTrail() {
     void perform("Canceling change…", async () => {
       const result = await call<{ cancelled: boolean }>("research_cancel_write", { token: change.token });
       if (!result.data.cancelled) throw new Error("This change was already saved.");
+      if (displayedBriefReview.current?.requestId === change.changes.requestId) displayedBriefReview.current = null;
       setPreview((current) => current?.token === change.token ? undefined : current);
       if (view === "Reviews") await loadReviews();
     });
@@ -728,6 +741,57 @@ function LinkTrail() {
     await perform(send ? "Sending to ChatGPT…" : "Opening ChatGPT…", async () => setNotice(await askChat(text, passage, send)));
   }
 
+  async function summarizeChat() {
+    if (!existingWorkspace || globalDisabled || briefActionInFlight.current) return;
+    briefActionInFlight.current = true;
+    const workspaceId = existingWorkspace;
+    const requestId = crypto.randomUUID();
+    const surfaceVersion = briefSurfaceVersion.current;
+    const isCurrent = () => briefSurfaceVersion.current === surfaceVersion
+      && workspaceRef.current === workspaceId && view === "Briefs";
+    try {
+      await perform("Summarizing and saving…", async () => {
+        const sent = await askChat(
+          `Use research_preview_conversation_brief with workspaceId ${JSON.stringify(workspaceId)} and requestId ${JSON.stringify(requestId)}. The user explicitly chose Summarize and save in LinkTrail. Create a concise brief from this chat so they can resume later. Include what we learned, what remains uncertain, and one next question. When citing a saved source, call research_get_passage first and copy its passage exactly with the returned workspace, version, and section. Never type a remembered quote or use an ellipsis. Correct or omit any evidence the tool rejects and retry the same requestId. If essential context is missing, do not call the correlated tool; ask the user a clarifying question. If a draft is useful but needs human judgment before saving, use research_preview_write with save_conversation_brief so it remains an ordinary review proposal. The correlated tool creates a pending preview only; the mounted app will commit only this exact correlated request. Never claim the brief has been saved, and do not call a commit tool. The tool payload should contain title, text, optional nextQuestion and exact evidence; requestId is a separate tool argument.`,
+          undefined,
+          true,
+        );
+        setNotice(sent);
+        const deadline = Date.now() + 45_000;
+        while (Date.now() < deadline && isCurrent()) {
+          const result = await call<ReviewPage>("research_list_write_previews", { offset: 0 });
+          const review = result.data.reviews.find((item) => item.operation === "save_conversation_brief"
+            && item.workspaceId === workspaceId && item.changes.requestId === requestId);
+          if (review && isCurrent() && !committingBriefs.current.has(requestId)) {
+            committingBriefs.current.add(requestId);
+            try {
+              const saved = await call<CommitResult>("research_commit_write", { token: review.token });
+              if (saved.data.workspaceId !== workspaceId) throw new Error("The saved brief returned a different workspace.");
+              if (!isCurrent()) return;
+              const refreshed = await call<WorkspaceState>("research_get_workspace", { workspaceId });
+              if (!isCurrent()) return;
+              setState(refreshed.data);
+              setNotice("Conversation brief saved to this workspace.");
+            } catch (cause) {
+              committingBriefs.current.delete(requestId);
+              if (isCurrent()) {
+                displayedBriefReview.current = { requestId, workspaceId };
+                showReview(review, true);
+              }
+              throw cause;
+            }
+            return;
+          }
+          await new Promise((resolve) => window.setTimeout(resolve, 1000));
+        }
+        if (isCurrent()) setNotice("Check ChatGPT for a clarification or try again from this workspace.");
+      });
+    } finally {
+      committingBriefs.current.delete(requestId);
+      briefActionInFlight.current = false;
+    }
+  }
+
   function sourcePrompt(instruction: string, question = objective) {
     return [
       question.trim() ? `My research question: ${question.trim()}` : "",
@@ -795,11 +859,11 @@ function LinkTrail() {
     }
     void prepareWrite("import_source", { url: value }, true);
   }
-  function reviewWorkspace() {
+  function createWorkspace() {
     const title = newTitle.trim();
     const objective = newObjective.trim();
     if (!title || globalDisabled) return;
-    void prepareWrite("create_workspace", { title, ...(objective ? { objective } : {}) });
+    void prepareWrite("create_workspace", { title, ...(objective ? { objective } : {}) }, true);
   }
 
   function closeNarrowNavigation() {
@@ -1009,11 +1073,9 @@ function LinkTrail() {
 
       {view === "Briefs" && <div className="view-panel">
         <div className="view-heading"><h1>Conversation briefs</h1>
-          <button type="button" className="button-secondary" disabled={globalDisabled} onClick={() => void ask(
-            `Use research_preview_write with operation save_conversation_brief and workspace ID ${existingWorkspace}. Propose a concise brief from the research discussion in this chat so I can resume later. Include what we learned, what remains uncertain, and one next question. Attach exact saved-source anchors when you have them. If there is no relevant research discussion here, ask me to share it before making a brief. Wait for approval before saving.`
-          )}>Summarize this chat</button>
+          <button type="button" className="button-secondary" disabled={globalDisabled || !existingWorkspace} onClick={() => void summarizeChat()}>Summarize and save</button>
         </div>
-        {!briefs.length && <p>Approved conversation summaries, evidence, and next questions will appear here.</p>}
+        {!briefs.length && <p>Saved summaries, evidence, and next questions will appear here.</p>}
         {briefs.map((brief, index) => <details key={brief.id} className="card brief" open={index === 0 || undefined}>
           <summary>{brief.title ?? "Conversation brief"}</summary>
           <p className="brief-text">{brief.text}</p>
@@ -1036,7 +1098,7 @@ function LinkTrail() {
           <button type="button" className="button-secondary" disabled={globalDisabled || !objective.trim()} onClick={() => void prepareWrite("save_question", {
             text: objective.trim(),
             ...(source && currentSection ? { sourceId: source.id, version: source.version, sectionId: currentSection.id } : {}),
-          })}>Save question</button>
+          }, true)}>Save question</button>
         </div>
       </div>}
 
@@ -1123,7 +1185,7 @@ function LinkTrail() {
           <button type="button" className="button-primary" disabled={!answer.trim() || !prompt.trim() || globalDisabled} onClick={() => void prepareWrite("save_learning_attempt", {
             text: prompt.trim(), answer: answer.trim(),
             ...(practiceEvidence ? { evidence: [practiceEvidence] } : {}),
-          })}>Save answer</button>
+          }, true)}>Save answer</button>
           <button type="button" className="button-secondary" disabled={!answer.trim() || !prompt.trim() || globalDisabled} onClick={() => {
             const instruction = `Assess my independent answer. Identify demonstrated understanding and one gap. My answer: ${answer.trim()}`;
             void ask(practiceEvidence
@@ -1158,7 +1220,7 @@ function LinkTrail() {
 
       {view === "Studio" && <Studio
         disabled={globalDisabled}
-        savePrediction={(text, answer) => void prepareWrite("save_learning_attempt", { text, answer, ...(studioEvidence ? { evidence: [studioEvidence] } : {}) })}
+        savePrediction={(text, answer) => void prepareWrite("save_learning_attempt", { text, answer, ...(studioEvidence ? { evidence: [studioEvidence] } : {}) }, true)}
         askQuestion={(question) => void ask(sourcePrompt(question))}
         sourceContext={studioEvidence ? {
           title: studioEvidence.title || "Source passage",
@@ -1197,7 +1259,7 @@ function LinkTrail() {
           version: selection.version,
           sectionId: selection.sectionId,
           passage: selection.passage,
-        })}>Save highlight</button>
+        }, true)}>Save highlight</button>
         <button className="button-secondary" type="button" disabled={globalDisabled || !source} onClick={() => { if (source) practiceSelection(selection, source); }}>Interview question</button>
         </>}
       </div>
@@ -1205,10 +1267,10 @@ function LinkTrail() {
 
     {createForm && !preview && <Modal title="New workspace" onClose={() => setCreateForm(false)}>
       <label htmlFor="workspace-title">Title</label>
-      <input id="workspace-title" autoFocus required maxLength={100} value={newTitle} onChange={(event) => setNewTitle(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") reviewWorkspace(); }} />
+      <input id="workspace-title" autoFocus required maxLength={100} value={newTitle} onChange={(event) => setNewTitle(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") createWorkspace(); }} />
       <label htmlFor="workspace-objective">Research objective</label>
       <textarea id="workspace-objective" rows={3} maxLength={1_000} value={newObjective} onChange={(event) => setNewObjective(event.target.value)} />
-      <button className="button-primary" type="button" disabled={globalDisabled || !newTitle.trim()} onClick={reviewWorkspace}>Review workspace</button>
+      <button className="button-primary" type="button" disabled={globalDisabled || !newTitle.trim()} onClick={createWorkspace}>Create workspace</button>
     </Modal>}
 
     {finding && !preview && <Modal title="Save a research hypothesis" onClose={() => setFinding(null)}>
@@ -1218,7 +1280,7 @@ function LinkTrail() {
       <button type="button" className="button-primary" disabled={!note.trim() || globalDisabled} onClick={() => void prepareWrite("save_hypothesis", {
         text: note.trim(),
         evidence: finding.evidence.map(({ workspaceId, sourceId, version, sectionId, passage }) => ({ workspaceId, sourceId, version, sectionId, passage })),
-      })}>Review hypothesis</button>
+      }, true)}>Save hypothesis</button>
     </Modal>}
 
   </div>;

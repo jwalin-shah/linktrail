@@ -37,12 +37,38 @@ Run `npm run build` once before the browser harnesses. The harnesses start isola
 | `python3 web/studio_browser_check.py` | PASS | Two synthetic branches, threshold change, approved save, 390px layout, and readback. |
 | `python3 web/public_demo_check.py` | PASS | Public PDF, two-source approved brief, fresh reopen, editable continuation draft, and evidence navigation. |
 
-Concise native Interview Prep workflow: state the **role** and **company** (for example, “Customer Success Engineer at Tasklet”), request a short list of public sources, ask why each source matters, and approve one review. In Interview Prep, ask one question grounded in the saved sources, answer independently, then request feedback and save only after reviewing the evidence and self-check. Finish in a fresh chat by reopening the workspace and asking for the saved answer plus two grounded interviewer questions. The company and role should remain explicit in the brief; questions should cite a saved source or identify an evidence gap.
+## Robocurve Interview Prep: native prove-it recipe
+
+Use the empty **Robocurve** workspace and identify the role as **Member of Technical Staff, Frontier Robotics Evals**. Import only these official URLs in one review, retaining the import receipt and the original links:
+
+- [Robocurve job posting](https://robocurve.org/careers/mts-frontier-robotics-evals/) — the company’s statement of the role: benchmarks, evaluation infrastructure, and measurement of physical-AI capabilities and safety.
+- [RoboHarm — Scoring](https://robocurve.org/roboharm/#scoring) — the company study’s stated method: human reviewers use run video and transcripts to assign outcome labels.
+
+Keep the distinction visible in the saved material: the two statements above are **official company claims/study methods**. A question such as “how would I reconcile a policy’s reported completion with independently reviewed outcomes?” is an **interview-prep inference**, not a finding reported by RoboHarm. Do not attribute a preferred metric, hiring requirement, or causal conclusion to either source unless its text says so. The repository’s [source evidence](source-evidence.md) records the job-link provenance and the RoboHarm scoring anchor; [Robocurve research inventory](robocurve-research.md) separately identifies the study as an official report.
+
+Run these exact native cases, preserving the displayed evidence and approval state rather than paraphrasing results afterward:
+
+| Case | Native action | Pass evidence |
+| --- | --- | --- |
+| Next question | In **Questions to ask**, use **Tailor my questions** after both sources are saved. Keep one question that names the scoring/reconciliation evidence gap, for example: “When a run is marked complete, how do you reconcile the policy signal with the independent video-and-transcript review?” | The question says it is an inference or evidence-gap question; it does not call it a RoboHarm result. Its rationale links back to the saved RoboHarm source or explicitly says that no source answers it. |
+| Saved practice | In **Rehearse an answer**, use **Practice a saved source** on RoboHarm and answer independently: “How would you check whether a robot policy’s claimed completion is trustworthy in a safety evaluation?” Then save it through the review. | The displayed practice evidence identifies RoboHarm and its passage; the approved answer appears in **Saved prep** with provenance. Feedback, if requested, remains a separate ChatGPT action and is not treated as saved evidence. |
+| Brief | Use **Explain what I’m learning** and then create/approve a brief that separates: (1) the posting’s role scope, (2) RoboHarm’s human-review scoring method, and (3) one labeled inference or open question. | Reopen the brief and its evidence links. The company/role, source links, and labeled uncertainty survive without inventing a study conclusion. |
+
+### What is already evidenced vs. what this run must prove
+
+**Already recorded in [TRACKER](TRACKER.md):** the real Robocurve job import and original-link provenance; following its RoboHarm link; browser/emulated-host passage and editable-draft checks; local persistence and saved-practice coverage; and native rendering of RoboHarm source sections. Those are useful supporting evidence, but they are not a completed native Robocurve Interview Prep journey.
+
+**This proposed native test must prove:** the installed ChatGPT connection can import these two official sources into the Robocurve workspace, produce the labeled next-question inference, save the independent sourced practice answer, and approve/reopen the evidence-bearing brief. Also observe the host boundary separately: native panel state, import approval, and any host prompt; do not infer them from the browser harness.
+
+**Optional local smoke, not native proof:** `python3 web/browser_check.py` covers the emulated-host save/reload path, and `LINKTRAIL_LIVE_SOURCES=1 npm test` covers local source and server behavior. Record their result as local smoke only; neither validates the installed native connection or a Robocurve interview run.
+
+### Honest capture plan
+
+Record a short native sequence: show the workspace and role, the two official URLs in the review, the imported evidence, one labeled next question, the independent answer before feedback, **Saved prep**, then the reopened brief and its source links. Capture the live approval/save/reopen moments. It is fine to cut model/network waiting and dead time, but do not cut between an action and a result in a way that implies an uninterrupted response; label any jump (for example, “waiting for import” or “after approval”) and retain the uncut raw capture plus prompt, chat URL, timestamp, and client/build details. Stop the claim at the last observed screen: a failed import, missing approval, or unreopened brief is a failed/incomplete native case, not a pass.
 
 Targeted gaps to close in native testing:
 
 - **Tasklet:** the local harness uses a synthetic “Interview prep check” and does not prove that native discovery finds authoritative Tasklet product, permissions, and cost sources, or that the company/role survive a fresh ChatGPT chat.
-- **Robocurve:** the seeded Robocurve workspace starts empty; the local checks prove the public job import and linked-source mechanics, but not a native Robocurve interview run with role-specific questions grounded in the job posting and RoboHarm evidence.
 - **Host boundary:** the local harness emulates MCP Apps. It cannot establish sidebar/mention discovery, host permission prompts, or that “Get feedback in ChatGPT” opens an editable draft until the installed native connection is refreshed and exercised.
 
 ## Check the native surfaces separately
@@ -66,6 +92,33 @@ Record build SHA, host/client, chat URL, prompt, what happened, and where a pers
 3. Add adaptive view selection and persistent Studio artifacts once capture and reopening pass natively. Start with a source-backed comparison and a typed synthetic trace. Give users a way to pin a view.
 4. Test one authorized cross-plugin handoff, then separately test native Events and Dots. Track synthetic input, real LinkTrail processing, platform delivery and actual Dot execution independently.
 
-## Evidence to submit
+## One-hour demo decision: one story, two bounded supporting proofs
 
-Use the executed interview workflow for the one-minute recording. Show one natural-language request, one shortlist decision, one useful native interaction and a fresh-chat readback. Map those to user value, plugin use, technical execution and originality. For the extension specialty, include a visibly useful panel or composer interaction. For MCP Spec, show the selected tool and a safe cancellation or retry. Only claim the Dot specialty after a native Dot run. Attach the team roster and verified chat IDs to the event form. See the [submission runbook](submission-runbook.md) for the separate Platform draft and final form checks.
+Record **one 55-second ACT native proof with a fresh-chat readback**. It is the only video story to optimize: native paper, a useful source-grounded interaction, approved durable value, then recovery in a fresh chat. This is stronger and more coherent than trying to complete a second live workflow on camera.
+
+Use **Rhoda as the second use-case proof**, not as a second claimed live run. The older Rhoda screenshot is partial evidence only: it shows the visible state captured in that image, but does not independently prove the current native connection, a save, a fresh-chat recovery, or a complete end-to-end journey. Label it on screen or in accompanying copy as “Earlier Rhoda UI capture — partial proof.” Do not narrate it as a new test.
+
+Use **Robocurve as the Interview Prep bridge**: the official job-posting and RoboHarm sources explain that the same source/version/provenance model transfers from ACT research reading to role preparation. The Robocurve native recipe above remains a proposed test unless it is actually run; it is not footage required for this hour’s submission.
+
+### 55-second ACT shot list
+
+| Time | One visible action | What it proves |
+| --- | --- | --- |
+| 0–8 s | Show the real Robocurve workspace and its accumulated research. | Interview preparation has a concrete use case. |
+| 8–20 s | Show ACT page 3 with its original figure. Select the joint-space-mapping passage and click **Explain this**. | The paper and exact passage stay in native ChatGPT. |
+| 20–30 s | Show the saved-source comparison of ACT, RoboHarm and Ember-0, with the grasp-verification hypothesis labeled as untested. | Sources support the comparison and motivate an experiment. |
+| 30–43 s | In Studio, increase the planned actions and compare verifier off and on. Keep **Synthetic teaching example** visible. | Interactive controls make the failure and recovery trace understandable. |
+| 43–51 s | Open the ACT-backed Interview Prep question and save an answer. | The experiment becomes practical interview preparation. |
+| 51–59 s | In a fresh chat, recover the saved work and ACT page anchor. | A new conversation can recover durable context. |
+
+Do not repeat confirmation steps for the recording: prepare the workspace and source before capture, then record one approval/save sequence and one fresh-chat recovery. If an approval dialog must be shown, keep it once in the 27–38-second section; do not also re-demonstrate import approval.
+
+### Practical recording choices
+
+Choose **A** unless it fails: record one native ChatGPT window continuously, then trim only loading/waiting with a visible “waiting for response” or “after approval” label. Preserve the uncut original and the chat URLs. This is the clearest proof.
+
+Use **B** only if fresh-chat recovery is slow or unreliable during capture: record the ACT native interaction and approved save continuously, then use a separately recorded fresh-chat recovery clip with an on-screen “separate fresh chat” label. Do not splice it to look uninterrupted.
+
+Use **C** only as a last-resort supporting insert: place the existing Rhoda screenshot for 2–3 seconds with the partial-proof label above. It must not replace the ACT native proof or imply that Rhoda was rerun today.
+
+Record build/client, timestamp, prompt, and chat URLs alongside the raw footage. Stop at the last observed result; do not claim a native completion, host capability, or new test that the recording does not show. See the [submission runbook](submission-runbook.md) for the separate Platform draft and final form checks.

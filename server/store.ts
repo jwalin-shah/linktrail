@@ -95,8 +95,10 @@ export class Store {
     if (!workspace) return { workspace, workspaces, sources: [], relationships: [], entries: [], reading: null, autoImport: false, autoImportDefault };
     return {
       workspace, workspaces,
-      sources: this.db.prepare("SELECT r.data FROM source s JOIN revision r ON r.sourceId=s.id AND r.version=s.version WHERE s.workspaceId=? ORDER BY s.rowid").all(workspace.id)
-        .map((row) => summarize(parse<Source>(row.data))),
+      sources: this.db.prepare(`SELECT s.id, s.workspaceId, s.canonicalUrl, s.version,
+        json_extract(r.data, '$.title') AS title, json_extract(r.data, '$.type') AS type, json_extract(r.data, '$.status') AS status
+        FROM source s JOIN revision r ON r.sourceId=s.id AND r.version=s.version WHERE s.workspaceId=? ORDER BY s.rowid`)
+        .all(workspace.id) as ReturnType<typeof summarize>[],
       relationships: this.db.prepare("SELECT sourceId,version,linkId,targetId,url,type,context,sectionId FROM relationship WHERE workspaceId=? ORDER BY rowid").all(workspace.id),
       entries: this.db.prepare("SELECT data FROM entry WHERE workspaceId=? ORDER BY rowid DESC LIMIT 100").all(workspace.id).map((row) => parse<Record<string, unknown>>(row.data)),
       reading: this.reading(owner, workspace.id),
@@ -145,6 +147,22 @@ export class Store {
       .get(version ?? null, workspaceId, sourceId);
     if (!row) throw new ResearchError("NOT_FOUND", "This source or revision is unavailable.");
     return parse<Source>(row.data);
+  }
+  readerAsset(owner: string, workspaceId: string, sourceId: string, version: string, assetId: string, start: number, span: number) {
+    this.workspace(owner, workspaceId);
+    const row = this.db.prepare(`SELECT json_extract(asset.value, '$.mime') AS mime,
+      length(json_extract(asset.value, '$.base64')) AS encodedLength,
+      substr(json_extract(asset.value, '$.base64'), -2) AS tail,
+      substr(json_extract(asset.value, '$.base64'), ?, ?) AS chunk
+      FROM source s JOIN revision r ON r.sourceId=s.id AND r.version=?
+      JOIN json_each(r.data, '$.assets') AS asset
+      WHERE s.workspaceId=? AND s.id=? AND json_extract(asset.value, '$.id')=?`)
+      .get(start + 1, span, version, workspaceId, sourceId, assetId);
+    if (!row || typeof row.chunk !== "string" || !row.chunk) throw new ResearchError("NOT_FOUND", "This reader asset is unavailable.");
+    const encodedLength = Number(row.encodedLength);
+    const tail = String(row.tail);
+    const totalBytes = encodedLength / 4 * 3 - (tail === "==" ? 2 : tail.endsWith("=") ? 1 : 0);
+    return { mime: String(row.mime), data: row.chunk, count: Math.ceil(encodedLength / span), totalBytes };
   }
   passage(owner: string, a: Anchor, current = false) {
     const source = this.source(owner, a.workspaceId, a.sourceId, current ? undefined : a.version);
@@ -202,7 +220,10 @@ export class Store {
   }
   private makePreview(owner: string, input: PreviewInput, replaces?: string) {
     const { operation } = input;
-    const payload = payloads[operation].parse(input.payload);
+    const parsed = payloads[operation].parse(input.payload);
+    const payload = operation === "save_conversation_brief" && input.payload.requestId
+      ? { ...parsed, requestId: input.payload.requestId }
+      : parsed;
     const batch = operation === "import_sources" ? payloads.import_sources.parse(payload) : undefined;
     if (batch && (input.workspaceId ? batch.title !== undefined || batch.objective !== undefined : !batch.title)) {
       throw new ResearchError("INVALID_ARGUMENT", "Choose an existing workspace or provide a title for a new one.");

@@ -3,6 +3,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY vite.config.ts tsconfig.json ./
+COPY shared ./shared
 COPY web ./web
 RUN npm run build && npm prune --omit=dev
 
@@ -14,6 +15,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY server ./server
+COPY shared ./shared
 USER node
 VOLUME ["/data"]
 EXPOSE 3473
