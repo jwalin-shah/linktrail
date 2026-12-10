@@ -20,14 +20,29 @@ Updated December 10, 2026. Submission deadline **4 p.m. Pacific**.
 - `python3 web/browser_check.py` passed the six browser-harness scenarios.
 - `npm audit --omit=dev` reported zero advisories at handoff.
 
+## Continuation checks
+
+- [x] Rebuilt from `9babda0` and reran all 10 tests, all six browser-harness scenarios, the package template check and the production dependency audit.
+- [x] Followed the Robocurve posting’s `plot` link to the arXiv abstract, then the publisher’s **HTML (experimental)** link to the versioned full text. Jumped to Introduction, highlighted text, and verified its exact passage, URL, section and version reached the emulated host. The question requested an editable draft. The PDF path offered the original arXiv URL.
+- [x] Kept all passage action buttons within the selection panel. The regression reproduced at 390 px before the fix and passed at 390, 540 and 1280 px after it.
+- [ ] LinkTrail’s local demo backend is seeded in a dedicated database and answers on port 3483. The registered tunnel could not start because the runtime host had no value for `OPENAI_TUNNEL_KEY_PROD`. ChatGPT in the Business workspace offered **Add custom MCP server → Tunnel**. A credential with **Tunnels Read + Use** is needed to verify runtime health and proceed with creation and installation.
+- [ ] Reopened Platform Plugins in Business / `pluginhackathon`. The latest **Upload Plugin** dialog showed a file chooser without the earlier identity prompt at this stage. Developer identity and upload acceptance remain unverified until a deployable ZIP can be tested.
+
 ## Next in order
 
-- [ ] **Native ChatGPT test.** Start the registered private LinkTrail tunnel with a credential that has Tunnels Use for the correct Business organization. Verify tunnel health and create the private ChatGPT connection. Exercise the thread panel, sidebar, @mentions, context replacement and clearing, editable message and reopen. Add the resulting chat ID.
+- [ ] **Native ChatGPT test.** Start the registered private LinkTrail tunnel with a credential that has Tunnels Read + Use for the correct Business organization. Verify tunnel health and create the private ChatGPT connection. Exercise the thread panel, sidebar, @mentions, context replacement and clearing, editable message and reopen. Add the resulting chat ID.
 - [ ] **Stable draft endpoint.** Deploy on an approved HTTPS host with persistent storage and verified authentication. Run tool discovery and one authenticated end-to-end write/read on the live endpoint.
-- [ ] **Platform draft.** Developer identity verification blocked the upload entry. Recheck after the owner resolves it. Build the endpoint-linked ZIP, upload as a draft after review, and record the actual draft ID/status. Public directory review is a separate optional step.
+- [ ] **Platform draft.** Developer identity verification blocked the earlier upload entry. The current dialog reaches file selection. Recheck identity requirements when testing the endpoint-linked ZIP. Build the endpoint-linked ZIP, upload as a draft after review, and record the actual draft ID/status. Public directory review is a separate optional step.
 - [ ] **One-minute native demo.** Record the complete native workflow and check duration and file size. See the [script](submission-runbook.md#one-minute-storyboard).
 - [ ] **Final form.** Confirm team roster and name, use the verified thread IDs and feature copy, attach the demo, confirm the successful draft upload, and obtain owner review before submitting.
 - [ ] **After the deadline gates.** Verify native deep links, or add file entrypoints, PDF anchors, hosted proactive discovery and Dots only if the core requirements are complete.
+
+## Paper reader acceptance in ChatGPT
+
+1. In a fresh ChatGPT conversation, open LinkTrail beside the conversation. At actual panel width, confirm the paper text, controls, and section navigation fit. Check the workspace switcher and back button.
+2. Follow the job posting’s `plot` link, open the publisher’s HTML, jump to a section, and verify the original-source action. Check what the reader shows for figures and equations. Open the PDF fallback at the publisher.
+3. Highlight one passage, replace it with a second, and then clear it. Check that the composer reflects each change. Use **Explain this**, edit the draft, and send it. Verify ChatGPT answers from the selected passage and names the correct source.
+4. Run RoboHarm → XDOF, confirm that 57% refers to declarations of `done`, then save the proposed experiment as a hypothesis. Reopen in a fresh chat and retrieve the same saved item. Verify reading position separately with tracking enabled.
 
 ## Verification matrix
 
@@ -37,9 +52,10 @@ Updated December 10, 2026. Submission deadline **4 p.m. Pacific**.
 | Missing/malformed URL, blocked destination, private workspace, source revision, stale write, timed-out retry, deduplication, fresh DB read | Node tests | PASS |
 | Tool discovery and live end-to-end write/read | MCP Inspector and local MCP integration tests | PASS |
 | Selection context including original URL and resolved URL, no automatic message, user-triggered draft, cancel, save/reopen | Browser with emulated MCP Apps host and real backend | PASS |
+| Linked arXiv abstract, versioned HTML, section jump, selection, and PDF fallback | Browser with emulated MCP Apps host and real backend | PASS |
 | Local package template and ZIP entry checks | Package check and test archive | PASS |
 | Listing inputs | Plugin Eval | FAIL. Website, privacy and terms URLs missing. |
-| Hosted endpoint and draft ZIP acceptance | Platform | NOT TESTED. Stable endpoint and developer identity pending. |
+| Hosted endpoint and draft ZIP acceptance | Platform | NOT TESTED. Stable endpoint pending. The latest file chooser leaves identity acceptance unverified. |
 | Actual ChatGPT panel, message handling, @mentions and sidebar | Native ChatGPT | NOT TESTED. Tunnel runtime credential pending. |
 | Native one-minute demo and final form | Hackathon submission | NOT TESTED. Requires native run and successful ZIP upload. |
 | Dots/MCP Events | Native ChatGPT | NOT TESTED. Stretch scope. |

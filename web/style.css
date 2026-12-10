@@ -216,6 +216,7 @@ textarea { min-height: 55px; resize: vertical; }
   bottom: 42px;
   width: min(530px, calc(100% - 24px));
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 10px;
   border: 1px solid var(--line);

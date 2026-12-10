@@ -238,7 +238,18 @@ def check(base, port, screenshot):
         print("PASS workspace creation, real job import, outbound link, back/forward")
 
         exact = select_passage(frame)
-        expect(frame.get_by_role("region", name="Selected passage actions")).to_be_visible()
+        selection_panel = frame.get_by_role("region", name="Selected passage actions")
+        expect(selection_panel).to_be_visible()
+        for width in (1280, 540, 390):
+            page.set_viewport_size({"width": width, "height": 900})
+            assert selection_panel.evaluate("""panel => {
+                const bounds = panel.getBoundingClientRect();
+                return Array.from(panel.querySelectorAll("button")).every(button => {
+                    const { left, right } = button.getBoundingClientRect();
+                    return left >= bounds.left && right <= bounds.right;
+                });
+            }"""), f"Selection actions spill outside the panel at {width}px"
+        page.set_viewport_size({"width": 1280, "height": 900})
         page.wait_for_function("window.contexts.length > 0")
         context = page.evaluate("window.contexts.at(-1).structuredContent")
         assert context["passage"] == exact and context["originalUrl"] == "https://roboharm.ai/" and context["canonicalUrl"] == ROBOHARM and context["sectionId"] and context["version"]
