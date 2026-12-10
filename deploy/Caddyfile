@@ -1,0 +1,13 @@
+{$LINKTRAIL_DOMAIN} {
+	encode zstd gzip
+
+	handle /.well-known/openai-apps-challenge {
+		root * /srv/challenge
+		header Content-Type text/plain
+		file_server
+	}
+
+	handle {
+		reverse_proxy linktrail:3473
+	}
+}

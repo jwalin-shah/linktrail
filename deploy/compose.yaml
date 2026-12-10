@@ -1,0 +1,66 @@
+name: linktrail
+
+services:
+  linktrail:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: production
+      PORT: "3473"
+      LINKTRAIL_BIND: 0.0.0.0
+      LINKTRAIL_DB: /data/linktrail.sqlite
+      LINKTRAIL_OAUTH: ${LINKTRAIL_OAUTH:?Set LINKTRAIL_OAUTH in deploy/.env}
+    expose:
+      - "3473"
+    volumes:
+      - linktrail_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3473/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - app_net
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      LINKTRAIL_DOMAIN: ${LINKTRAIL_DOMAIN:?Set LINKTRAIL_DOMAIN in deploy/.env}
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./challenge:/srv/challenge:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      linktrail:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - app_net
+
+volumes:
+  linktrail_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  app_net:
+    driver: bridge

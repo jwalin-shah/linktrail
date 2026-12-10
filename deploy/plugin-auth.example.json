@@ -1,0 +1,10 @@
+{
+  "type": "oauth",
+  "authorizationUrl": "https://your-tenant.us.auth0.com/authorize",
+  "tokenUrl": "https://your-tenant.us.auth0.com/oauth/token",
+  "scopes": ["linktrail"],
+  "client": {
+    "mode": "provided",
+    "clientId": "REPLACE_WITH_AUTH0_APPLICATION_CLIENT_ID"
+  }
+}

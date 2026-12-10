@@ -25,6 +25,8 @@ The reader accepts public PDFs up to 14,000,000 bytes and 60 pages, with up to 4
 
 - **Larger native PDFs.** After refreshing LinkTrail in Brave, opened the 13.24 MB OpenVLA PDF in native ChatGPT and verified original pages 1 and 12 and their selectable text. The isolated browser harness additionally counted 18 of 68 chunks before page one painted. The 6.19 MB Diffusion Policy PDF indexed through the live local MCP.
 - **Robocurve collection.** The private Robocurve workspace has 22 source records, including all 13 entries from the official index, plus the role, evaluation harness, task rubric, benchmark catalog, run browser and a linked paper PDF. The existing oversized AutoEval paper is an original-only link. Local MCP readback verified the Interview Prep brief and two evidence-backed practice questions. [Source inventory](robocurve-research.md)
+- **Current private-tunnel demo.** A fresh native Work conversation opened ACT from the LinkTrail mention and selected the original PDF text on page 3. **Explain this** sent immediately while the paper stayed visible. ChatGPT connected RoboHarm and Ember-0 and labeled independent grasp verification as an untested hypothesis. In Studio the five-action trace showed five uncorrected actions with verification off and zero with it on. Interview Prep displayed the source and saved an answer in one click. **Summarize and save** persisted the brief in the existing visible panel after the server began verifying exact evidence before staging the save. [Native research demo](https://chatgpt.com/c/6b1b22ce-39a0-83e8-98d0-0428942a9872)
+- **Current fresh-chat retrieval.** A separate Work conversation read the saved brief, its exact next question and all three source anchors. The ACT citation returned to original page 3 with selectable text. [Native fresh-chat recovery](https://chatgpt.com/c/6b1b2484-eb84-83e8-ba1c-111023bfa66b)
 - **Rhoda continuation.** The supplied native DVA chat showed five existing sources and a generic brief review during exploration. Local MCP independently confirmed the five sources and saved **Generalization and emerging robot capabilities** with the Rhoda inverse-dynamics section, OpenVLA page 22, and the next question about testing separated recognition, planning and physical completion across DVA, VLA and WAM. Automatic public imports are enabled in Rhoda and as the preference for new workspaces.
 
 The in-panel practice flow uses a question template selected from saved source text or the current passage. It displays the evidence, offers a self-check, and can save the answer with versioned provenance. Model feedback remains a separate ChatGPT action. Refresh the native plugin after the reader resource URI change.
@@ -60,6 +62,7 @@ Updated December 10, 2026. Submission deadline **4 p.m. Pacific**.
 
 ## Verified checks
 
+- December 10 demo build: 24 tests with live sources, four browser harnesses, package checks and [private GitHub CI](https://github.com/jwalin-shah/linktrail/actions/runs/48660237171) passed.
 - `npm run typecheck` and `npm run build` passed.
 - `LINKTRAIL_LIVE_SOURCES=1 npm test` passed all 15 tests, including OAuth claim checks, PDF indexing, generic cross-topic connections, cancellation and reading continuity.
 - `python3 web/browser_check.py` passed the six browser-harness scenarios.
@@ -80,7 +83,7 @@ Updated December 10, 2026. Submission deadline **4 p.m. Pacific**.
 
 ## Next in order
 
-Deployment decision: Sites supports workspace MCP plugins, but the as-is LinkTrail backend requires Node HTTP, local `node:sqlite`, native `sharp`, worker threads and DNS-pinned retrieval. Sites documents D1/R2 storage and no raw TCP. A Sites port would require backend changes. No Sites deployment was attempted. Use the existing Node container on DigitalOcean once the owner authorizes provisioning or specifies an existing host. Use public demo sources and keep the public directory submission and final form behind owner review.
+The owner selected an isolated DigitalOcean target with the existing Node Docker image, a new persistent database, a controlled HTTPS hostname and Auth0 subject to live compatibility testing. ChatGPT Sites can serve reviewed metadata pages. The prep templates and owner inputs are in the [deployment checklist](deployment-release-checklist.md). The private demo tunnel and database stay in place. Hosting, OAuth and draft acceptance remain pending.
 
 - [ ] **Hosted authentication and persistence.** Configure the existing OAuth backend, confirm the HTTPS host, mount the persistent data directory, and verify authenticated access, user isolation and state after restart.
 
