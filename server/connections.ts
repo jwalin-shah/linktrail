@@ -24,7 +24,7 @@ export function connections(store: Store, owner: string, input: { workspaceId: s
     const candidates = workspaces.flatMap((w) => store.snapshot(owner, w.id).sources);
     const ember = candidates.find((s) => s.workspaceId !== input.workspaceId && same(s.canonicalUrl, EMBER));
     const robo = same(current.canonicalUrl, ROBOHARM) ? current : candidates.find((s) => s.workspaceId === input.workspaceId && same(s.canonicalUrl, ROBOHARM));
-    const previous = ember && collect(ember.workspaceId, ember.id, (body) => body.match(/Only 57%[^.]*\./i) ?? body.match(/[^.]*57%[^.]*\./i));
+    const previous = ember && collect(ember.workspaceId, ember.id, (body) => body.match(/When a model declares a task.{0,110}?57% of the time/i));
     const recent = robo && collect(robo.workspaceId, robo.id, (body) => body.match(/Human reviewers labelled every run from its video and transcript[^.]*\./i), robo.version);
     const linked = links.find((l) => /roboharm\.ai|robocurve\.org\/roboharm/.test(l.url));
     const job = linked && collect(current.workspaceId, current.id, (body) => {

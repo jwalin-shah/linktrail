@@ -47,7 +47,7 @@ test("MCP discovery, UI resource, live research trail and durable readback", {
     const savedChild = await apply("follow_link", { sourceId: job.sourceId, version: job.version, linkId: child.id }, robo.workspaceId);
     const { connections } = (await call("research_connections", savedChild)).structuredContent;
     assert.equal(connections[0].kind, "hypothesis");
-    assert.equal(connections[0].evidence.some((e: { passage: string }) => /57%/.test(e.passage)), true);
+    assert.equal(connections[0].evidence.some((e: { passage: string }) => /declares a task.*57% of the time/i.test(e.passage)), true);
     assert.equal(connections[0].evidence.some((e: { passage: string }) => /human reviewers/i.test(e.passage)), true);
     const anchor = connections[0].evidence[0];
     const exact = await call("research_get_passage", anchor);
