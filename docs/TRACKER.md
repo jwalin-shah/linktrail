@@ -1,5 +1,10 @@
 # LinkTrail project tracker
 
+Longer-term product direction and proposed acceptance tests: [Knowledge architecture](knowledge-architecture.md).
+
+See [current and proposed architecture diagrams](architecture-diagrams.md) for the application, Studio and event boundaries. The standalone Studio prototype demonstrates a labeled synthetic trace independently of ChatGPT.
+Hosted Node deployment gates: [release checklist](deployment-release-checklist.md). Public website, privacy, terms and support copy: [page drafts](public-pages-draft.md). Draft publication still requires owner-provided identity and operational details.
+
 Updated December 10, 2026. Submission deadline **4 p.m. Pacific**.
 
 ## Verified
@@ -30,12 +35,16 @@ Updated December 10, 2026. Submission deadline **4 p.m. Pacific**.
 - [x] Generalized cross-workspace connections around the active question, selected passage and workspace objective. An unrelated wetlands topic passed and source evidence remains separate from suggested comparisons and untested hypotheses.
 - [x] Upgraded reading state to source/version/section progress with stable event deduplication, pre-navigation checkpoints, opt-in/pause/delete controls and no inferred-understanding claim. Added explicit write-preview cancellation and server-side reauthorization checks.
 - [x] Added pinned CI for typecheck, build, deterministic tests and package checks. Local equivalents pass; the hosted CI workflow has not run until these changes are pushed.
-- [ ] LinkTrail’s local demo backend is seeded in a dedicated database and answers on port 3483. The registered tunnel could not start because the runtime host had no value for `OPENAI_TUNNEL_KEY_PROD`. ChatGPT in the Business workspace offered **Add custom MCP server → Tunnel**. A credential with **Tunnels Read + Use** is needed to verify runtime health and proceed with creation and installation.
+- [x] The registered tunnel started against the isolated public-fixture demo on port 3484. Local readiness and MCP initialization passed. No successful ChatGPT-side tool invocation was independently verified from this setup.
 - [ ] Reopened Platform Plugins in Business / `pluginhackathon`. The latest **Upload Plugin** dialog showed a file chooser without the earlier identity prompt at this stage. Developer identity and upload acceptance remain unverified until a deployable ZIP can be tested.
 
 ## Next in order
 
-- [ ] **Native ChatGPT test.** Start the registered private LinkTrail tunnel with a credential that has Tunnels Read + Use for the correct Business organization. Verify tunnel health and create the private ChatGPT connection. Exercise the thread panel, sidebar, @mentions, context replacement and clearing, editable message and reopen. Add the resulting chat ID.
+Deployment decision: Sites supports workspace MCP plugins, but the as-is LinkTrail backend requires Node HTTP, local `node:sqlite`, native `sharp`, worker threads and DNS-pinned retrieval. Sites documents D1/R2 storage and no raw TCP. A Sites port would require backend changes. No Sites deployment was attempted. Use the existing Node container on DigitalOcean once the owner authorizes provisioning or specifies an existing host. Use public demo sources and keep the public directory submission and final form behind owner review.
+
+- [ ] **Hosted authentication and persistence.** Configure the existing OAuth backend, confirm the HTTPS host, mount the persistent data directory, and verify authenticated access, user isolation and state after restart.
+
+- [ ] **Native ChatGPT test.** Verify the private ChatGPT connection and exercise the thread panel, sidebar, @mentions, context replacement and clearing, editable message and reopen. Record the resulting verified demo chat ID.
 - [ ] **Stable draft endpoint.** Deploy on an approved HTTPS host with persistent storage and verified authentication. Run tool discovery and one authenticated end-to-end write/read on the live endpoint.
 - [ ] **Platform draft.** Developer identity verification blocked the earlier upload entry. The current dialog reaches file selection. Recheck identity requirements when testing the endpoint-linked ZIP. Build the endpoint-linked ZIP, upload as a draft after review, and record the actual draft ID/status. Public directory review is a separate optional step.
 - [ ] **One-minute native demo.** Record the complete native workflow and check duration and file size. See the [script](submission-runbook.md#one-minute-storyboard).

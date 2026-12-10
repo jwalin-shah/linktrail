@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LinkTrail Studio — synthetic trace preview</title>
+  <style>
+    :root { font-family: Inter, system-ui, sans-serif; color: #17312c; background: #f2f5f0; line-height: 1.5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1040px; margin: auto; padding: 32px 20px 64px; }
+    header, section { background: #fff; border: 1px solid #d9e5df; border-radius: 18px; padding: 24px; margin-bottom: 16px; }
+    header { background: #123d34; color: #fff; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { font-size: clamp(2rem, 5vw, 3.1rem); line-height: 1.1; margin-bottom: 12px; }
+    h2 { font-size: 1.4rem; margin-bottom: 8px; }
+    .eyebrow { font-size: .75rem; text-transform: uppercase; letter-spacing: .1em; font-weight: 700; }
+    .muted { color: #48615a; }
+    header .muted { color: #d0e6db; }
+    .notice { border-left: 4px solid #d29a37; padding: 12px 16px; background: #fff6e2; border-radius: 4px; }
+    .choices { display: flex; flex-wrap: wrap; gap: 12px; margin: 18px 0; }
+    label.choice { display: flex; align-items: center; gap: 8px; border: 1px solid #a6bdb2; border-radius: 10px; padding: 12px 14px; cursor: pointer; }
+    label.choice:has(input:checked) { background: #e6f4ec; border-color: #257253; }
+    input { accent-color: #16734e; }
+    button { background: #17634b; color: white; border: 0; border-radius: 9px; padding: 11px 18px; font: inherit; font-weight: 650; cursor: pointer; }
+    button.secondary { background: #e8efeb; color: #173b30; }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    button:focus-visible, input:focus-visible { outline: 3px solid #d89922; outline-offset: 3px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .stepper { display: flex; gap: 8px; margin: 18px 0; }
+    .dot { flex: 1; height: 7px; background: #dce7e1; border-radius: 9px; }
+    .dot.active { background: #16825b; }
+    .trace { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .trace > div { padding: 18px; background: #f4f8f5; border-radius: 12px; }
+    .trace dt { color: #526a61; font-size: .85rem; font-weight: 650; }
+    .trace dd { margin: 4px 0 0; }
+    .result { margin: 16px 0; padding: 14px; border-radius: 10px; background: #eef6ef; }
+    [hidden] { display: none !important; }
+    @media (max-width: 600px) { main { padding: 12px; } header, section { padding: 18px; } .trace { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">LinkTrail Studio · concept preview</div>
+    <h1>What happens after a failed grasp?</h1>
+    <p class="muted">Explore two illustrative control strategies and make a prediction before revealing their next steps.</p>
+  </header>
+  <section aria-labelledby="setup-title">
+    <h2 id="setup-title">The scenario</h2>
+    <p>A robot is moving a cup from a table to a tray. The cup slips after the gripper closes. Both traces begin from this same invented setup.</p>
+    <p class="notice"><strong>Synthetic example.</strong> These fixed steps illustrate a possible difference between strategies. They are not robot telemetry, an experiment, or evidence that either policy will succeed.</p>
+    <fieldset>
+      <legend>Choose a control strategy</legend>
+      <div class="choices">
+        <label class="choice"><input type="radio" name="policy" value="baseline" checked> Continue the planned action sequence</label>
+        <label class="choice"><input type="radio" name="policy" value="verify"> Verify the grasp before moving</label>
+      </div>
+    </fieldset>
+  </section>
+  <section aria-labelledby="trace-title">
+    <div class="eyebrow" id="step-count">Step 1 of 4</div>
+    <h2 id="trace-title">Observe the cup</h2>
+    <div class="stepper" aria-hidden="true"><span class="dot active"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+    <div class="trace" aria-live="polite" aria-atomic="true">
+      <div><dl><dt>Object state</dt><dd id="object-state">Cup on the table</dd></dl></div>
+      <div><dl><dt>Robot action</dt><dd id="robot-action">Locate the cup and plan a grasp.</dd></dl></div>
+    </div>
+    <p id="explanation" class="muted">Both strategies start with the same observation.</p>
+    <div id="prediction" hidden>
+      <h3>Predict the next action</h3>
+      <p>With the selected strategy, what happens next after the cup slips?</p>
+      <fieldset><legend>Choose a prediction</legend>
+        <div class="choices">
+          <label class="choice"><input type="radio" name="prediction" value="continue"> The robot continues toward the tray</label>
+          <label class="choice"><input type="radio" name="prediction" value="check"> The robot checks and retries the grasp</label>
+        </div>
+      </fieldset>
+      <button id="reveal" type="button" disabled>Reveal the next step</button>
+      <p id="prediction-result" class="result" hidden></p>
+    </div>
+    <div class="row">
+      <button id="previous" class="secondary" type="button" disabled>Previous</button>
+      <button id="next" type="button">Next step</button>
+      <button id="reset" class="secondary" type="button">Start over</button>
+    </div>
+  </section>
+  <section>
+    <h2>Compare the possibilities</h2>
+    <p class="muted">In this imagined example, continuing the sequence moves an empty gripper. A verification step detects that the cup is missing and initiates a retry. Real outcomes depend on sensing, policy behavior, and the environment.</p>
+    <p><strong>Question to investigate:</strong> How reliably can a verification method detect a slipped object, and what recovery cost does it add?</p>
+    <p class="muted">Prototype only. Predictions and state are held in this page and disappear on reload.</p>
+  </section>
+</main>
+<script>
+  const sharedSteps = [
+    { title: 'Observe the cup', object: 'Cup on the table', action: 'Locate the cup and plan a grasp.', explanation: 'Both strategies start with the same observation.' },
+    { title: 'Close the gripper', object: 'Cup between the fingers', action: 'Close the gripper around the cup.', explanation: 'The robot begins the planned pick.' },
+    { title: 'The cup slips', object: 'Cup on the table, outside the gripper', action: 'The gripper closes but loses the cup.', explanation: 'Pause here and predict how the selected strategy responds.' },
+  ];
+  const outcomes = {
+    baseline: { title: 'Continue the sequence', object: 'Cup remains on the table', action: 'The empty gripper moves toward the tray.', explanation: 'This invented open-loop sequence continues without checking the grasp.', prediction: 'continue' },
+    verify: { title: 'Check and retry', object: 'Cup remains on the table', action: 'The robot checks for the cup, then attempts another grasp.', explanation: 'This invented verification step detects the missing cup and initiates a retry.', prediction: 'check' },
+  };
+  let index = 0;
+  let revealed = false;
+  const byId = (id) => document.getElementById(id);
+  const selected = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value;
+  function render() {
+    const policy = selected('policy');
+    const step = index === 3 ? outcomes[policy] : sharedSteps[index];
+    byId('step-count').textContent = `Step ${index + 1} of 4`;
+    byId('trace-title').textContent = step.title;
+    byId('object-state').textContent = step.object;
+    byId('robot-action').textContent = step.action;
+    byId('explanation').textContent = step.explanation;
+    document.querySelectorAll('.dot').forEach((dot, i) => dot.classList.toggle('active', i <= index));
+    byId('previous').disabled = index === 0;
+    byId('next').disabled = index === 3 || (index === 2 && !revealed);
+    byId('prediction').hidden = index !== 2;
+    byId('reveal').disabled = !selected('prediction');
+    byId('prediction-result').hidden = !revealed;
+    if (revealed) byId('prediction-result').textContent = selected('prediction') === outcomes[policy].prediction
+      ? 'Your prediction matches this illustrative trace. Select Next step to see it.'
+      : 'This illustrative trace takes a different path. Select Next step to see it.';
+  }
+  function clearPrediction() {
+    revealed = false;
+    document.querySelectorAll('input[name="prediction"]').forEach((input) => { input.checked = false; });
+  }
+  document.querySelectorAll('input[name="policy"]').forEach((input) => input.addEventListener('change', () => { index = 0; clearPrediction(); render(); }));
+  document.querySelectorAll('input[name="prediction"]').forEach((input) => input.addEventListener('change', () => { revealed = false; render(); }));
+  byId('reveal').addEventListener('click', () => { revealed = true; render(); });
+  byId('next').addEventListener('click', () => { if (index < 3 && (index !== 2 || revealed)) index += 1; render(); });
+  byId('previous').addEventListener('click', () => { if (index > 0) index -= 1; render(); });
+  byId('reset').addEventListener('click', () => { index = 0; clearPrediction(); render(); });
+  render();
+</script>
+</body>
+</html>

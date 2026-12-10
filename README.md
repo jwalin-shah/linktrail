@@ -7,6 +7,8 @@ LinkTrail is a research reader built for ChatGPT. Import a public source, follow
 - [Submission thread IDs](docs/THREAD-IDS.md)
 - [Submission copy](docs/submission-copy.md) and [upload and demo runbook](docs/submission-runbook.md)
 - [Verified source notes](docs/source-evidence.md)
+- [Architecture diagrams](docs/architecture-diagrams.md) and [knowledge architecture](docs/knowledge-architecture.md)
+- [Studio prototype](docs/studio-preview.html) (download or open the checked-out HTML in a browser)
 
 ## Run locally
 

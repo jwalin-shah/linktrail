@@ -22,7 +22,7 @@ npm run seed
 npm start
 ```
 
-If the checkout already exists, start from its directory. Point the authorized tunnel at `http://127.0.0.1:3483/mcp`; the prepared demo server must be running on that port. Use a runtime credential reference from the existing setup and verify tunnel status before creating the ChatGPT connection. Use a new database through `LINKTRAIL_DB` for a fresh recording.
+Start from the existing checkout. For a single endpoint serving native testing and the Platform draft, use the existing Node container on an owner-approved DigitalOcean host with persistent `/data`, authenticated HTTPS and public demo sources. See [TRACKER.md](TRACKER.md) for the Sites compatibility assessment and release gates. Use a new database through `LINKTRAIL_DB` for a fresh recording. The previously registered Secure MCP Tunnel is an alternative for private testing.
 
 ## API grant readback
 
