@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { askChat, call, connect, getSource, openOriginal, updateSelection } from "./bridge.js";
+import { askChat, call, canEditQuestion, connect, getSource, openOriginal, updateSelection } from "./bridge.js";
 import { ReaderFigure } from "./figure-reader.js";
 import { PaperReader, pdfSelection } from "./paper-reader.js";
 import { Studio } from "./studio.js";
@@ -49,6 +49,11 @@ const interviewerQuestions = [
   "How do you tell whether an automation achieved the outcome the customer wanted?",
 ];
 
+function explanationPrompt(figure?: SourceFigure) {
+  return figure ? "Explain what the source caption or alternative text says about this figure. Identify anything that requires inspecting the original figure."
+    : "Explain this passage briefly and identify any prerequisite concept.";
+}
+
 function practiceFromSection(source: Source, section?: Section): PracticeEvidence | undefined {
   const candidate = section?.text.trim() ? section : source.sections.find(({ text }) => text.trim().length >= 40);
   if (!candidate) return;
@@ -69,6 +74,20 @@ function sourcePracticeQuestion({ passage }: PracticeEvidence) {
     return "What outcome is being measured here, and how would you verify it independently? Name one failure the stated measure could miss.";
   }
   return "Explain the main idea in this passage in your own words. What evidence would you check before applying it to a new situation?";
+}
+
+function actionChunkEvidence(source: Source | null): PracticeEvidence | undefined {
+  if (!source) return;
+  for (const section of source.sections) {
+    const text = normalize(section.text);
+    const match = /\baction chunk(?:ing|s)?\b/i.exec(text);
+    if (!match) continue;
+    return {
+      workspaceId: source.workspaceId, sourceId: source.id, version: source.version, sectionId: section.id,
+      title: source.title, heading: section.heading, page: section.page?.number,
+      passage: text.slice(Math.max(0, match.index - 90), match.index + 260),
+    };
+  }
 }
 
 function selectionFrom(source: Source, reader: HTMLElement): Passage | null {
@@ -102,11 +121,13 @@ function selectionFrom(source: Source, reader: HTMLElement): Passage | null {
   };
 }
 
+const narrowNavigationQuery = "(max-width: 560px)";
+
 function LinkTrail() {
   const [state, setState] = useState(initial);
   const [source, setSource] = useState<Source | null>(null);
   const [view, setView] = useState<View>("Read");
-  const [sidebar, setSidebar] = useState(() => window.innerWidth > 560);
+  const [sidebar, setSidebar] = useState(() => !window.matchMedia(narrowNavigationQuery).matches);
   const [connectionStatus, setConnectionStatus] = useState<"connecting" | "ready" | "failed">("connecting");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -131,6 +152,14 @@ function LinkTrail() {
   const [prompt, setPrompt] = useState("");
   const [answer, setAnswer] = useState("");
   const [practiceEvidence, setPracticeEvidence] = useState<PracticeEvidence>();
+  useEffect(() => {
+    const query = window.matchMedia(narrowNavigationQuery);
+    function onResize(event: MediaQueryListEvent) {
+      setSidebar(!event.matches);
+    }
+    query.addEventListener("change", onResize);
+    return () => query.removeEventListener("change", onResize);
+  }, []);
   const reader = useRef<HTMLElement>(null);
   const scrollRestoreCleanup = useRef<(() => void) | null>(null);
   const navigation = useRef(0);
@@ -695,8 +724,8 @@ function LinkTrail() {
     startPractice(sourcePracticeQuestion(evidence), evidence);
   }
 
-  async function ask(text: string, passage?: Passage) {
-    await perform("Opening ChatGPT…", async () => setNotice(await askChat(text, passage)));
+  async function ask(text: string, passage?: Passage, send = false) {
+    await perform(send ? "Sending to ChatGPT…" : "Opening ChatGPT…", async () => setNotice(await askChat(text, passage, send)));
   }
 
   function sourcePrompt(instruction: string, question = objective) {
@@ -741,7 +770,11 @@ function LinkTrail() {
   const sourcePractice = view === "Practice" && !prompt && source ? practiceFromSection(source, currentSection) : undefined;
   const firstPracticeSource = state.sources.find((item) => item.status === "retrieved" && item.id !== source?.id);
   const evidenceQuestion = connections?.[0]?.question;
+  const studioEvidence = actionChunkEvidence(source);
   const briefs = view === "Briefs" ? state.entries.filter(({ kind }) => kind === "conversation_brief") : [];
+  const interviewSources = state.sources.filter(({ status }) => status === "retrieved" || status === "ready").slice(0, 3);
+  const interviewFindings = state.entries.filter(({ kind }) => kind === "finding").slice(0, 2);
+  const interviewQuestions = state.entries.filter(({ kind }) => kind === "question").slice(0, 3);
 
   function continueBrief(brief: Entry) {
     void ask([
@@ -769,6 +802,10 @@ function LinkTrail() {
     void prepareWrite("create_workspace", { title, ...(objective ? { objective } : {}) });
   }
 
+  function closeNarrowNavigation() {
+    if (window.matchMedia(narrowNavigationQuery).matches) setSidebar(false);
+  }
+
   return <div className={`app-shell${sidebar ? "" : " sidebar-closed"}`}>
     <header className="masthead">
       <div className="brand"><span className="brandmark" aria-hidden="true"><i /><i /><i /></span><span>LinkTrail</span></div>
@@ -782,13 +819,13 @@ function LinkTrail() {
     <aside className="workspace-panel" aria-label="Workspaces" inert={!sidebar}>
       <div className="panel-header"><h2>Workspaces</h2><button type="button" className="icon-button" aria-label="New workspace" onClick={() => setCreateForm(true)} disabled={globalDisabled}>+</button></div>
       <nav className="workspace-list">
-        {state.workspaces.map((workspace) => <button key={workspace.id} className={workspace.id === existingWorkspace ? "current" : ""} aria-current={workspace.id === existingWorkspace ? "page" : undefined} type="button" onClick={() => void switchWorkspace(workspace.id)} disabled={globalDisabled}><span aria-hidden="true">◌</span>{workspace.title}</button>)}
+        {state.workspaces.map((workspace) => <button key={workspace.id} className={workspace.id === existingWorkspace ? "current" : ""} aria-current={workspace.id === existingWorkspace ? "page" : undefined} type="button" onClick={() => { closeNarrowNavigation(); void switchWorkspace(workspace.id); }} disabled={globalDisabled}><span aria-hidden="true">◌</span>{workspace.title}</button>)}
       </nav>
       {state.workspace && <nav className="source-list" aria-label="Workspace sources">
         <div className="panel-header"><h2>Sources</h2><span>{state.sources.length}</span></div>
         {state.sources.map((item) => {
           const branched = state.relationships.some((edge) => edge.targetId === item.id);
-          return <button type="button" key={item.id} aria-current={item.id === source?.id ? "page" : undefined} className={item.id === source?.id ? "current" : ""} onClick={() => void openSource({ workspaceId: item.workspaceId, sourceId: item.id })} disabled={globalDisabled}><span aria-hidden="true">{branched ? "↳" : "▤"}</span><span>{item.title}</span></button>;
+          return <button type="button" key={item.id} aria-current={item.id === source?.id ? "page" : undefined} className={item.id === source?.id ? "current" : ""} onClick={() => { closeNarrowNavigation(); void openSource({ workspaceId: item.workspaceId, sourceId: item.id }); }} disabled={globalDisabled}><span aria-hidden="true">{branched ? "↳" : "▤"}</span><span>{item.title}</span></button>;
         })}
       </nav>}
       {isReady && <details className="tracking">
@@ -830,7 +867,7 @@ function LinkTrail() {
           <button className="icon-button" type="button" aria-label="Next source" disabled={history.index >= history.locations.length - 1 || globalDisabled} onClick={() => moveHistory(history.index + 1)}>→</button>
         </div>
         <nav aria-label="Workspace view" className="tabs">
-          {views.map((item) => <button type="button" key={item} aria-current={item === view ? "page" : undefined} className={item === view ? "active" : ""} disabled={(!state.workspace && item !== "Reviews") || globalDisabled} onClick={() => chooseView(item)}>{item === "Practice" ? "Interview Prep" : item}</button>)}
+          {views.map((item) => <button type="button" key={item} aria-current={item === view ? "page" : undefined} className={item === view ? "active" : ""} disabled={(!state.workspace && item !== "Reviews") || globalDisabled} onClick={() => { closeNarrowNavigation(); chooseView(item); }}>{item === "Practice" ? "Interview Prep" : item}</button>)}
         </nav>
       </div>
 
@@ -905,9 +942,13 @@ function LinkTrail() {
                 <span>{source.status === "ready" || source.status === "retrieved" ? "Retrieved" : source.status.replaceAll("_", " ")}</span>
                 {source.retrievedAt && <time dateTime={source.retrievedAt}>{new Date(source.retrievedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</time>}
                 <a href={source.originalUrl} target="_blank" rel="noopener noreferrer" onClick={(event) => { event.preventDefault(); void showOriginal(source.originalUrl); }}>Original <span aria-hidden="true">↗</span></a>
+                {source.type === "paper" && source.canonicalUrl !== source.originalUrl && source.canonicalUrl.startsWith("https://arxiv.org/html/") &&
+                  <a href={source.canonicalUrl} target="_blank" rel="noopener noreferrer" onClick={(event) => { event.preventDefault(); void showOriginal(source.canonicalUrl); }}>Publisher HTML <span aria-hidden="true">↗</span></a>}
               </div>
               {source.message && <p className="retrieval-message">{source.message}</p>}
               {source.sections.length === 0 && !source.message && <p className="retrieval-message">Open the original source to continue reading.</p>}
+              {studioEvidence && <button type="button" className="text-link" disabled={globalDisabled}
+                onClick={() => void chooseView("Studio")}>Try action chunking in Studio</button>}
             </div>
             {source.assetIds?.includes("paper") ? <PaperReader key={`${source.id}-${source.version}`} source={source} />
               : <div className="source-text" onClick={routeArticleClick}>
@@ -1002,6 +1043,34 @@ function LinkTrail() {
       {view === "Practice" && <div className="view-panel">
         <h1>Interview prep</h1>
         <p>Understand the role, rehearse an answer, and pick the questions you want to ask.</p>
+        <section className="card" aria-label="Interview brief">
+          <h2>Interview brief</h2>
+          <dl>
+            <dt>Company / workspace</dt>
+            <dd>{state.workspace?.title || "Not selected"}</dd>
+            <dt>Role focus</dt>
+            <dd>{state.workspace?.objective || "Add a role objective when you create the workspace."}</dd>
+          </dl>
+          <p><strong>Evidence on hand:</strong> {interviewSources.length} public source{interviewSources.length === 1 ? "" : "s"}, {interviewFindings.length} saved finding{interviewFindings.length === 1 ? "" : "s"}, and {interviewQuestions.length} saved question{interviewQuestions.length === 1 ? "" : "s"}.</p>
+          {interviewSources.length > 0 && <div>
+            <strong>Sources to ground your answers</strong>
+            <ul>{interviewSources.map((item) => <li key={item.id}><button type="button" className="text-link" disabled={globalDisabled} onClick={() => void openSource({ workspaceId: item.workspaceId, sourceId: item.id })}>{item.title}</button></li>)}</ul>
+          </div>}
+          {interviewFindings.length > 0 && <div>
+            <strong>Saved findings</strong>
+            <ul>{interviewFindings.map((entry) => <li key={entry.id}>{entry.title || entry.text}{entry.evidence?.[0] && <>
+              {" "}<button type="button" className="text-link" disabled={globalDisabled} onClick={() => visitEvidence(entry.evidence![0])}>Open supporting source</button>
+            </>}</li>)}</ul>
+          </div>}
+          <div>
+            <strong>Questions to take into the interview</strong>
+            <ul>
+              {interviewQuestions.map((entry) => <li key={entry.id}>{entry.text}</li>)}
+              {interviewerQuestions.slice(0, interviewQuestions.length ? 1 : 2).map((question) => <li key={question}>{question}</li>)}
+            </ul>
+          </div>
+          <p className="muted">Model feedback is available on request. It is not saved data; only an approved answer, finding, or question appears in <strong>Saved prep</strong>.</p>
+        </section>
         <section className="card" aria-label="Learn the role">
           <h2>Learn the role</h2>
           <div className="button-row">
@@ -1089,8 +1158,14 @@ function LinkTrail() {
 
       {view === "Studio" && <Studio
         disabled={globalDisabled}
-        savePrediction={(text, answer) => void prepareWrite("save_learning_attempt", { text, answer })}
+        savePrediction={(text, answer) => void prepareWrite("save_learning_attempt", { text, answer, ...(studioEvidence ? { evidence: [studioEvidence] } : {}) })}
         askQuestion={(question) => void ask(sourcePrompt(question))}
+        sourceContext={studioEvidence ? {
+          title: studioEvidence.title || "Source passage",
+          page: studioEvidence.page,
+          open: () => visitEvidence(studioEvidence),
+          practice: () => startPractice("In an interview, explain how the feedback cadence differs from the action prediction horizon. How would you measure whether verification improves failed-grasp recovery?", studioEvidence),
+        } : undefined}
       />}
 
       {view === "Updates" && <div className="view-panel">
@@ -1110,9 +1185,9 @@ function LinkTrail() {
     }}>
       <div className="selection-info"><div><strong>{selection.figure ? "Selected figure" : "Selected passage"}{selection.page ? ` · Page ${selection.page}` : ""}</strong><p>{normalize(selection.passage)}</p></div><button type="button" className="icon-button" aria-label="Clear selection" onClick={() => clearSelection()}>×</button></div>
       <div className="button-row">
-        <button className="button-primary" type="button" disabled={globalDisabled} onClick={() => void ask(selection.figure
-          ? "Explain what the source caption or alternative text says about this figure. Identify anything that requires inspecting the original figure."
-          : "Explain this passage briefly and identify any prerequisite concept.", selection)}>Explain this</button>
+        <button className="button-primary" type="button" disabled={globalDisabled} onClick={() => void ask(explanationPrompt(selection.figure), selection, true)}>Explain this</button>
+        {canEditQuestion() && <button className="button-secondary" type="button" disabled={globalDisabled}
+          onClick={() => void ask(explanationPrompt(selection.figure), selection)}>Edit question</button>}
         {!selection.figure && <>
         <button className="button-secondary" type="button" disabled={globalDisabled} onClick={() => void ask("Go deeper on this passage, one step at a time. Start with the first step and pause.", selection)}>Go deeper</button>
         <button className="button-secondary" type="button" disabled={globalDisabled} onClick={() => void ask("Find related research for this passage. Cite the sources and label inferences.", selection)}>Related research</button>

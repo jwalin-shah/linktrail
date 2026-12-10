@@ -26,12 +26,31 @@ For routine research after opting in, ask “Find and add up to five public sour
 
 Only compare public links in the shared demo. Principal isolation is exercised by authenticated backend tests. The single-owner tunnel demo cannot demonstrate per-user isolation.
 
+## Reproducible local matrix and focused gaps
+
+Run `npm run build` once before the browser harnesses. The harnesses start isolated databases.
+
+| Command | Result | Coverage |
+| --- | --- | --- |
+| `python3 web/browser_check.py` | PASS | Workspace creation, import, cancellation, reading progress, and Interview Prep with one review, evidence-backed practice, independent answer save, and reload. |
+| `python3 web/paper_browser_check.py` | PASS | PDF graphics and selectable provenance, bounded figure reader, and asset-failure fallback. |
+| `python3 web/studio_browser_check.py` | PASS | Two synthetic branches, threshold change, approved save, 390px layout, and readback. |
+| `python3 web/public_demo_check.py` | PASS | Public PDF, two-source approved brief, fresh reopen, editable continuation draft, and evidence navigation. |
+
+Concise native Interview Prep workflow: state the **role** and **company** (for example, “Customer Success Engineer at Tasklet”), request a short list of public sources, ask why each source matters, and approve one review. In Interview Prep, ask one question grounded in the saved sources, answer independently, then request feedback and save only after reviewing the evidence and self-check. Finish in a fresh chat by reopening the workspace and asking for the saved answer plus two grounded interviewer questions. The company and role should remain explicit in the brief; questions should cite a saved source or identify an evidence gap.
+
+Targeted gaps to close in native testing:
+
+- **Tasklet:** the local harness uses a synthetic “Interview prep check” and does not prove that native discovery finds authoritative Tasklet product, permissions, and cost sources, or that the company/role survive a fresh ChatGPT chat.
+- **Robocurve:** the seeded Robocurve workspace starts empty; the local checks prove the public job import and linked-source mechanics, but not a native Robocurve interview run with role-specific questions grounded in the job posting and RoboHarm evidence.
+- **Host boundary:** the local harness emulates MCP Apps. It cannot establish sidebar/mention discovery, host permission prompts, or that “Get feedback in ChatGPT” opens an editable draft until the installed native connection is refreshed and exercised.
+
 ## Check the native surfaces separately
 
 | Surface | Test in ChatGPT | What to record |
 | --- | --- | --- |
 | Interactive reader and panel | Open an indexed, size-eligible public PDF with figures and equations. Try the panel at a narrow width and expand it. | Original graphics, selectable text, working resize and the client/version. Verify the reader asset call happens from the panel. For a large PDF, verify the original link is still usable and the message explains the fallback. |
-| Context and composer | Select one passage, replace it, then clear it. Select again and choose **Explain this**. | The final passage and version match the original. Clearing removes the attachment. An editable draft is visible before Send on the supported host. |
+| Context and composer | Select one passage, replace it, then clear it. Select again and choose **Explain this**. Repeat with **Edit question**. | The final passage and version match the original. Clearing removes the attachment. **Explain this** should send to the active chat on one click. **Edit question** should open an editable draft while the paper stays open. |
 | Sidebar and mentions | Look for LinkTrail in global navigation. In the composer, type the name of a workspace or saved source. | Sidebar and composer item discovery each get their own result. A model-opened reader alone does not establish either. |
 | Reading continuity | Enable tracking, navigate within the paper, then reopen in a new chat. Pause and delete progress after the test. | Same source, version and approximate position. Tracking controls reflect the choices. |
 | Studio | Change the threshold and predict the outcome before revealing it. Save the practice attempt and reopen. | Both synthetic branches are distinguishable and labeled. The saved answer is recoverable. The trace's control state itself is not a saved artifact yet. |

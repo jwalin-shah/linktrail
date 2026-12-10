@@ -404,7 +404,11 @@ async function readBody(res: IncomingMessage) {
 
 async function retrievePdf(res: IncomingMessage, originalUrl: string, url: URL, parentSignal: AbortSignal): Promise<RetrievedSource> {
   try {
-    return await preparePdf(await readBytes(res, PDF_BYTES), originalUrl, url, parentSignal);
+    const pdf = await preparePdf(await readBytes(res, PDF_BYTES), originalUrl, url, parentSignal);
+    const id = arxivPdfId(url);
+    if (pdf.status !== "retrieved" || !id || pdf.title !== id) return pdf;
+    const title = await arxivTitle(id, parentSignal);
+    return title ? { ...pdf, title } : pdf;
   } catch (error) {
     return external(originalUrl, url, "pdf", error instanceof RetrievalError && error.code === "too_large"
       ? "This PDF exceeds the 6 MB reader limit. Open the original to read it."
@@ -456,6 +460,62 @@ async function retrieveFigure(figure: SourceFigure, parentSignal: AbortSignal): 
   return undefined;
 }
 
+async function htmlSource(body: string, url: URL, originalUrl: string, type: SourceType, signal: AbortSignal): Promise<RetrievedSource> {
+  const content = extractHtml(body, url);
+  if (!content.sections.some((section) => section.text || section.html)) {
+    return external(originalUrl, url, type, "The source provides no readable content here. Open the original.");
+  }
+  const assets = (await Promise.all((content.figures ?? []).map((figure) => retrieveFigure(figure, signal))))
+    .filter((asset): asset is ReaderAsset => Boolean(asset));
+  return {
+    ...content, originalUrl, type, status: "retrieved", retrievedAt: new Date().toISOString(),
+    ...(assets.length ? { assets } : {}),
+    version: digest(JSON.stringify({ ...content, type, ...(assets.length ? { assets } : {}) })),
+  };
+}
+
+function arxivPdfId(url: URL) {
+  if (url.origin === "https://arxiv.org") return url.pathname.match(/^\/pdf\/(\d{4}\.\d{4,5}(?:v[1-9]\d*)?)\/?$/)?.[1];
+}
+
+async function arxivTitle(id: string, parentSignal: AbortSignal) {
+  const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(2000)]);
+  try {
+    const res = await openPublic(new URL(`https://arxiv.org/abs/${id}`), signal, "text/html");
+    if (res.statusCode !== 200 || !/^text\/html\b/i.test(res.headers["content-type"] ?? "") ||
+        (res.headers["content-encoding"] && res.headers["content-encoding"] !== "identity")) {
+      res.destroy();
+      return;
+    }
+    const page = load(await readBody(res));
+    return clean(page('meta[name="citation_title"]').attr("content") ?? "").slice(0, 300);
+  } catch {
+    return undefined;
+  }
+}
+
+async function arxivHtmlFallback(pdf: RetrievedSource, resolved: URL, signal: AbortSignal): Promise<RetrievedSource> {
+  const id = arxivPdfId(resolved);
+  if (pdf.status !== "external" || !id || signal.aborted) return pdf;
+  const url = new URL(`/html/${id}`, resolved);
+  try {
+    const html = await openPublic(url, signal, "text/html, application/xhtml+xml");
+    if (html.statusCode !== 200 || !/^text\/html\b/i.test(html.headers["content-type"] ?? "") ||
+        (html.headers["content-encoding"] && html.headers["content-encoding"] !== "identity")) {
+      html.destroy();
+      return pdf;
+    }
+    const body = await readBody(html);
+    const page = load(body);
+    if (!page("article.ltx_document").length) return pdf;
+    const publication = await htmlSource(body, url, pdf.originalUrl, "paper", signal);
+    if (publication.status !== "retrieved") return pdf;
+    return { ...publication, message: "Showing the publisher’s HTML. Use Original to open the complete PDF." };
+  } catch {
+    return pdf;
+  }
+}
+
 export async function retrieveSource(rawUrl: string): Promise<RetrievedSource> {
   const start = checkUrl(rawUrl);
   const originalUrl = start.href;
@@ -493,7 +553,7 @@ export async function retrieveSource(rawUrl: string): Promise<RetrievedSource> {
       const encoding = res.headers["content-encoding"]?.toLowerCase();
       const type = sourceType(url, contentType);
       if ((!encoding || encoding === "identity") && type === "pdf") {
-        return await retrievePdf(res, originalUrl, url, signal);
+        return await arxivHtmlFallback(await retrievePdf(res, originalUrl, url, signal), url, signal);
       }
       if ((encoding && encoding !== "identity") || type === "media" ||
         !["text/html", "application/xhtml+xml", "text/plain", ""].includes(contentType)) {
@@ -501,17 +561,7 @@ export async function retrieveSource(rawUrl: string): Promise<RetrievedSource> {
         return external(originalUrl, url, type, "Open the original to view this format.");
       }
       const body = await readBody(res);
-      const content = extractHtml(contentType === "text/plain" ? `<main><pre>${escapeHtml(body)}</pre></main>` : body, url);
-      if (!content.sections.some((section) => section.text || section.html)) {
-        return external(originalUrl, url, type, "The source provides no readable content here. Open the original.");
-      }
-      const assets = (await Promise.all((content.figures ?? []).map((figure) => retrieveFigure(figure, signal))))
-        .filter((asset): asset is ReaderAsset => Boolean(asset));
-      return {
-        ...content, originalUrl, type, status: "retrieved", retrievedAt: new Date().toISOString(),
-        ...(assets.length ? { assets } : {}),
-        version: digest(JSON.stringify({ ...content, type, ...(assets.length ? { assets } : {}) })),
-      };
+      return await htmlSource(contentType === "text/plain" ? `<main><pre>${escapeHtml(body)}</pre></main>` : body, url, originalUrl, type, signal);
     }
     throw new RetrievalError("unavailable", "The source exceeds the redirect limit or has an incomplete redirect.");
   } catch (error) {

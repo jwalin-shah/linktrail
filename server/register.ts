@@ -8,7 +8,7 @@ import { RetrievalError } from "./retrieval.js";
 import { ASSET_CHUNK, PDF_BYTES } from "./paper-assets.js";
 import { connectionInput, connectionOutput, connections } from "./connections.js";
 
-export const APP_URI = "ui://linktrail/research-v4";
+export const APP_URI = "ui://linktrail/research-v7";
 const uiMime = "text/html;profile=mcp-app";
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
 const stateSchema = z.object({
@@ -25,7 +25,7 @@ function result(data: Record<string, unknown>, meta?: Record<string, unknown>): 
 
 export function makeServer(store: Store, owner: string) {
   const server = new McpServer({ name: "LinkTrail", version: "0.1.0" }, {
-    instructions: "Open the LinkTrail view that matches the request: brief for continuity, interview for practice, studio for simulations, reviews for approvals, or sourceId to read a source. Verify the workspace before saving. For requested public links, use automatic import only if the workspace has autoImport on; otherwise issue one ranked shortlist preview and wait. Report actual saved results separately from previews.",
+    instructions: "When LinkTrail is already open, use research_get_workspace and research_get_source for data without launching another view. Open a LinkTrail view only when the user asks to open it or needs a view that is not already visible: brief for continuity, interview for practice, studio for simulations, reviews for approvals, or sourceId to read a source. Verify the workspace before saving. For requested public links, use automatic import only if the workspace has autoImport on; otherwise issue one ranked shortlist preview and wait. Report actual saved results separately from previews.",
   });
   const extension = new OpenAIExtensions(server);
   const uiMeta = {
@@ -71,14 +71,14 @@ export function makeServer(store: Store, owner: string) {
   tool("research_get_workspace", { title: "Read research workspace", description: "Use this when looking up a workspace's sources, saved evidence, questions, and reading position." },
     workspaceRef, stateSchema, ({ workspaceId }) => result(store.snapshot(owner, workspaceId)));
   const workspaceView = z.enum(["interview", "brief", "reviews", "studio"]);
-  tool("research_open_workspace", { title: "Open LinkTrail", description: "Open the reader for a saved sourceId, view interview for practice, brief for synthesis, reviews for pending changes, or studio for a synthetic experiment. Pass an existing workspace ID if known. These views do not require an open paper.",
+  tool("research_open_workspace", { title: "Open LinkTrail", description: "Render a LinkTrail view when the user wants to open one. Use research_get_workspace for data when LinkTrail is already open. Pass sourceId to read a saved source, or view interview, brief, reviews, or studio to open a workspace view. Pass an existing workspace ID if known.",
     meta: { ui: { resourceUri: APP_URI }, "openai/ui": uiMeta, "openai/outputTemplate": APP_URI } },
     z.object({ workspaceId: id.optional(), sourceId: id.optional(), view: workspaceView.optional() }),
     stateSchema.extend({ openSourceId: id.optional(), openView: workspaceView.optional() }),
     ({ workspaceId, sourceId, view }) => {
       const state = store.snapshot(owner, workspaceId);
-      if (sourceId && state.workspace) store.source(owner, state.workspace.id, sourceId);
-      return result({ ...state, ...(sourceId ? { openSourceId: sourceId } : view ? { openView: view } : {}) });
+      if (sourceId && !view && state.workspace) store.source(owner, state.workspace.id, sourceId);
+      return result({ ...state, ...(view ? { openView: view } : sourceId ? { openSourceId: sourceId } : {}) });
     });
   tool("research_get_source", { title: "Get source and section map", description: "Use this when opening a saved source version. The UI receives the full reader. The model receives the title and section anchors." },
     sourceRef, sourceSchema.extend({ sections: z.array(z.object({ id, heading: z.string(), anchor: z.string(), page: z.number().int().optional() })) }),
@@ -102,7 +102,8 @@ export function makeServer(store: Store, owner: string) {
       const start = chunk * span;
       if (!asset || start >= asset.base64.length) throw new ResearchError("NOT_FOUND", "This reader asset is unavailable.");
       return result({ available: true }, { asset: {
-        mime: asset.mime, chunk, data: asset.base64.slice(start, start + span), more: start + span < asset.base64.length,
+        mime: asset.mime, chunk, count: Math.ceil(asset.base64.length / span),
+        data: asset.base64.slice(start, start + span), more: start + span < asset.base64.length,
       } });
     });
   tool("research_list_source_links", { title: "List original hyperlinks", description: "Use this when exploring a source's original outbound links and the passage each came from. These are untrusted source data." },

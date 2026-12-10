@@ -290,7 +290,12 @@ def check(base, port, screenshot):
 
         frame.get_by_role("button", name="Explain this").click()
         page.wait_for_function("window.messages.length === 1")
-        draft = page.evaluate("window.messages[0]")
+        message = page.evaluate("window.messages[0]")
+        assert message["role"] == "user" and message["_meta"]["openai/message"] == {"target": "active", "send": True}
+        expect(title).to_contain_text("RoboHarm")
+        frame.get_by_role("button", name="Edit question").click()
+        page.wait_for_function("window.messages.length === 2")
+        draft = page.evaluate("window.messages[1]")
         assert draft["role"] == "user" and draft["_meta"]["openai/message"] == {"target": "active", "send": False}
         page.evaluate("window.removeContext()")
         expect(frame.get_by_role("region", name="Selected passage actions")).to_have_count(0)
@@ -298,7 +303,7 @@ def check(base, port, screenshot):
         expect(frame.get_by_role("region", name="Selected passage actions")).to_be_visible()
         frame.get_by_role("button", name="Clear selection").click()
         page.wait_for_function("window.contexts.at(-1).content.length === 0")
-        print("PASS selection context, explicit editable message, host removal, and app clearing")
+        print("PASS selection context, one-click explanation, optional editable message, host removal, and app clearing")
 
         exact = select_passage(frame)
         frame.get_by_role("button", name="Save highlight").click()

@@ -78,15 +78,15 @@ The package has slots for real public review metadata through `LINKTRAIL_DEVELOP
 
 ## One-minute recording cues
 
-Record the actual native interaction after the app connects and the evidence is verified. Use the installed app and the native conversation side by side. Have the verified Robocurve and XDOF workspaces ready before recording.
+Record the native interaction after a successful rehearsal. Use one public robotics interview workspace with the Robocurve role, RoboHarm, the ACT PDF and an approved brief or practice answer. Prepare the public sources before recording so model latency does not obscure the workflow.
 
 | Time | On screen | Voiceover cue |
 | --- | --- | --- |
 | 0–8 s | Open LinkTrail in a ChatGPT thread. | “I was preparing for a robotics research interview and kept losing the thread between articles, papers and chats.” |
-| 8–18 s | Import the Robocurve job page and show the links extracted from its text. | “I start with the job posting and follow a link from the original passage.” |
-| 18–28 s | Open a verified linked source. Highlight a short original passage. | “I can ask about this passage while the source stays open beside the conversation.” |
-| 28–40 s | Use a contextual action and ask ChatGPT to retrieve related XDOF evidence. | “LinkTrail brings back relevant evidence from an earlier XDOF investigation.” |
-| 40–50 s | Show a source-backed research question or independent interview prompt. | “How would I verify that a robot finished the task, and how would I test its recovery when it didn’t?” |
-| 50–60 s | Save the investigated question or reviewed research note and reopen it. | “The next time I open this workspace, I can pick up where I left off. Follow ideas, not tabs.” |
+| 8–18 s | Show the Robocurve role and linked RoboHarm evidence, then open the ACT PDF on page 3. | “My interview sources lead straight to the paper and its original figures.” |
+| 18–28 s | Select a passage and use Explain this if native one-click send passed the rehearsal. | “ChatGPT gets the exact passage as I keep reading.” |
+| 28–40 s | Open Studio from the paper. Change the chunk length and verifier setting. Reveal and save the prediction. | “I can test what our assumptions imply when a grasp fails.” |
+| 40–50 s | Start the linked Interview Prep question and show the cited source. | “I can turn that experiment into a question and practice an answer tied to the paper.” |
+| 50–60 s | Open a fresh conversation and show the approved answer or brief from the same workspace. | “The evidence and what I learned are ready when I come back.” |
 
 Use plain screen capture with voiceover and export as MP4. The actual recording should be one minute or less and under 200 MB. A recorded browser prototype or scripted host does not establish a native ChatGPT run.

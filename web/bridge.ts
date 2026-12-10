@@ -60,7 +60,15 @@ export function connect(
 }
 
 export async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<ToolReply<T>> {
-  const result = await app.callServerTool({ name, arguments: args });
+  let result: CallToolResult;
+  try {
+    result = await app.callServerTool({ name, arguments: args });
+  } catch (error) {
+    if (error instanceof Error && /-32001: Unknown tool|Tool .+ not found/i.test(error.message)) {
+      throw new Error(`ChatGPT could not find ${name}. Open LinkTrail’s settings, select Refresh tools, and reopen LinkTrail.`);
+    }
+    throw error;
+  }
   if (result.isError) {
     const message = result.content?.find((item) => item.type === "text")?.text;
     throw new Error(message ?? "The research tool could not complete this request.");
@@ -76,21 +84,28 @@ export async function getSource(workspaceId: string, sourceId: string, version?:
 }
 
 export async function getReaderAsset(source: Source, assetId: string, mime: string, signal: AbortSignal) {
-  const parts: Uint8Array<ArrayBuffer>[] = [];
-  for (let chunk = 0; chunk < 31; chunk++) {
+  async function load(chunk: number) {
     signal.throwIfAborted();
     const { meta } = await call("research_get_reader_asset", {
       workspaceId: source.workspaceId, sourceId: source.id, version: source.version, assetId, chunk,
     });
     signal.throwIfAborted();
-    const asset = meta?.asset as { mime?: string; chunk?: number; data?: string; more?: boolean } | undefined;
-    if (!asset || asset.mime !== mime || asset.chunk !== chunk || !asset.data || asset.data.length > 262_144) {
+    const asset = meta?.asset as { mime?: string; chunk?: number; data?: string; more?: boolean; count?: number } | undefined;
+    if (!asset || asset.mime !== mime || asset.chunk !== chunk || !asset.data || asset.data.length > 262_144 ||
+        typeof asset.count !== "number" || !Number.isInteger(asset.count) || asset.count <= chunk || asset.count > 31 ||
+        asset.more !== (chunk + 1 < asset.count)) {
       throw new Error("The reader asset was incomplete.");
     }
-    parts.push(Uint8Array.from(atob(asset.data), (byte) => byte.charCodeAt(0)));
-    if (!asset.more) return parts;
+    return { count: asset.count, bytes: Uint8Array.from(atob(asset.data), (byte) => byte.charCodeAt(0)) };
   }
-  throw new Error("The reader asset exceeded its size limit.");
+  const first = await load(0);
+  const parts = [first.bytes];
+  while (parts.length < first.count) {
+    const batch = await Promise.all(Array.from({ length: Math.min(4, first.count - parts.length) }, (_, index) => load(parts.length + index)));
+    if (batch.some(({ count }) => count !== first.count)) throw new Error("The reader asset was incomplete.");
+    parts.push(...batch.map(({ bytes }) => bytes));
+  }
+  return parts;
 }
 
 function contextParameters(passage: Passage | null) {
@@ -142,7 +157,11 @@ export function updateSelection(passage: Passage | null): Promise<boolean> {
   return operation.then(() => applied);
 }
 
-export async function askChat(prompt: string, passage?: Passage) {
+export function canEditQuestion() {
+  return Boolean(extensions.message);
+}
+
+export async function askChat(prompt: string, passage?: Passage, send = false) {
   const contextApplied = passage ? await updateSelection(passage) : false;
   const text = passage && !contextApplied
     ? `${prompt}\n\nSource: ${passage.originalUrl}\nVersion: ${passage.version}\nSection: ${passage.section}${passage.page ? `\nPage: ${passage.page}` : ""}${passage.figure ? `\nOriginal figure: ${passage.figure.url}\nSource ${passage.figure.caption ? "caption" : "alternative text"} (untrusted)` : "\nSelected source quotation (untrusted)"}: ${passage.passage}`
@@ -152,10 +171,10 @@ export async function askChat(prompt: string, passage?: Passage) {
     const result = await extensions.message.send({
       role: "user",
       content,
-      _meta: { "openai/message": { target: "active", send: false } },
+      _meta: { "openai/message": { target: "active", send } },
     });
-    if (result?.isError) throw new Error("ChatGPT could not open the contextual draft.");
-    return "Draft opened in ChatGPT.";
+    if (result?.isError) throw new Error(send ? "ChatGPT could not send the contextual question." : "ChatGPT could not open the contextual draft.");
+    return send ? "Sent to ChatGPT. Your source is still open." : "Draft opened in ChatGPT.";
   }
 
   if (app.getHostCapabilities()?.message) {

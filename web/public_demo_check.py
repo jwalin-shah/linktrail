@@ -6,6 +6,7 @@ from playwright.sync_api import expect, sync_playwright
 from browser_check import fixture, rpc
 
 PDF = "https://arxiv.org/pdf/1709.10089v2"
+ACT = "https://arxiv.org/pdf/2304.13705"
 ROBOHARM = "https://robocurve.org/roboharm/"
 
 
@@ -18,13 +19,15 @@ def check(base, port, screenshot=None):
     workspace_id = next(w["id"] for w in call("research_list_workspaces")["workspaces"] if w["title"] == "XDOF")
     shortlist = call("research_preview_write", {"workspaceId": workspace_id, "operation": "import_sources", "payload": {
         "sources": [{"url": ROBOHARM, "reason": "Find a second evaluation method"},
-                    {"url": PDF, "reason": "Inspect original manipulation frames and equations"}],
+                    {"url": PDF, "reason": "Inspect original manipulation frames and equations"},
+                    {"url": ACT, "reason": "Explore action chunking and feedback cadence"}],
     }})
     receipt = call("research_commit_write", {"token": shortlist["token"]})
-    assert [entry["status"] for entry in receipt["imports"]] == ["saved", "saved"]
+    assert [entry["status"] for entry in receipt["imports"]] == ["saved", "saved", "saved"]
     sources = call("research_get_workspace", {"workspaceId": workspace_id})["sources"]
     paper = next(item for item in sources if item["id"] == receipt["imports"][1]["sourceId"])
     roboharm = next(item for item in sources if item["id"] == receipt["imports"][0]["sourceId"])
+    act = next(item for item in sources if item["id"] == receipt["imports"][2]["sourceId"])
     ember = next(item for item in sources if "Ember-0" in item["title"])
 
     def evidence(source, heading):
@@ -57,6 +60,27 @@ def check(base, port, screenshot=None):
         }"""), "Expected red markers in the original Figure 1 image"
         if screenshot:
             page.screenshot(path=screenshot)
+
+        frame.get_by_role("button", name=act["title"], exact=True).click()
+        frame.get_by_role("button", name="Try action chunking in Studio").click()
+        studio = frame.locator(".studio")
+        expect(studio.get_by_role("button", name=act["title"], exact=False)).to_be_visible()
+        studio.get_by_role("button", name="Next step").click()
+        studio.get_by_role("button", name="Next step").click()
+        studio.get_by_label("Check and retry the grasp").check()
+        studio.get_by_role("button", name="Review and save prediction").click()
+        expect(frame.get_by_role("dialog", name="Review change")).to_contain_text("1 supporting passages")
+        frame.get_by_role("button", name="Confirm", exact=True).click()
+        expect(frame.get_by_text("Saved to this workspace.")).to_be_visible()
+        studio.get_by_role("button", name="Practice this in an interview").click()
+        expect(frame.get_by_label("Practice question")).to_have_value("In an interview, explain how the feedback cadence differs from the action prediction horizon. How would you measure whether verification improves failed-grasp recovery?")
+        expect(frame.get_by_role("complementary", name="Practice source")).to_contain_text(act["title"])
+        page.goto(f"{base}/?workspace=XDOF&interview=1")
+        expect(frame.get_by_role("region", name="Saved prep")).to_contain_text("The robot checks and retries the grasp.")
+        prep_entries = call("research_get_workspace", {"workspaceId": workspace_id})["entries"]
+        attempt = next(item for item in prep_entries if item["kind"] == "learning_attempt")
+        assert attempt["evidence"][0]["version"] == act["version"]
+        print("PASS ACT reader → Studio prediction → Interview Prep, with versioned evidence and fresh readback")
 
         page.evaluate("""async ({workspaceId, anchors, title, nextQuestion}) => {
           const result = await window.runTool('research_preview_write', {

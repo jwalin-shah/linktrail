@@ -24,23 +24,25 @@ export function pdfSelection(range: Range, selection: Selection, page: HTMLEleme
 
 export function PaperReader({ source }: { source: Source }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     let task: ReturnType<typeof getDocument> | undefined;
     let workerUrl: string | undefined;
     let expired = false;
+    let rendering = false;
     const timer = window.setTimeout(() => {
       expired = true;
       controller.abort();
       if (task) void task.destroy().catch(() => undefined);
-      setFailed(true);
+      setFailure(rendering ? "The PDF renderer did not respond in time." : "PDF delivery timed out.");
     }, 25_000);
     async function load() {
       try {
         const chunks = await getReaderAsset(source, "paper", PDF_MIME, controller.signal);
         const buffer = await new Blob(chunks).arrayBuffer();
         controller.signal.throwIfAborted();
+        rendering = true;
         workerUrl = URL.createObjectURL(new Blob([workerScript], { type: "text/javascript" }));
         GlobalWorkerOptions.workerSrc = workerUrl;
         task = getDocument({
@@ -55,8 +57,10 @@ export function PaperReader({ source }: { source: Source }) {
         const loaded = await task.promise;
         if (loaded.numPages !== source.sections.length) throw new Error("PDF version does not match the reader.");
         if (!controller.signal.aborted) setPdf(loaded);
-      } catch {
-        if (!controller.signal.aborted || expired) setFailed(true);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setFailure(rendering ? "The PDF renderer could not start in this view."
+          : error instanceof Error && error.message.includes("Refresh tools") ? error.message : "The paper file could not be loaded.");
       } finally {
         window.clearTimeout(timer);
       }
@@ -70,10 +74,10 @@ export function PaperReader({ source }: { source: Source }) {
     };
   }, [source]);
   return <div className="paper-reader" aria-label="Original PDF pages">
-    {!pdf && <p className="paper-notice" role="status">{failed
-      ? "Original pages could not be displayed. Extracted text and the original source link are available."
+    {!pdf && <p className="paper-notice" role="status">{failure
+      ? `Original pages could not be displayed. ${failure} Extracted text and the original source link are available.`
       : "Loading original PDF pages…"}</p>}
-    {source.sections.map((section) => <PaperPage key={section.id} section={section} pdf={pdf} documentFailed={failed} />)}
+    {source.sections.map((section) => <PaperPage key={section.id} section={section} pdf={pdf} documentFailed={Boolean(failure)} />)}
   </div>;
 }
 

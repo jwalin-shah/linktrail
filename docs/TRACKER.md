@@ -8,7 +8,19 @@ Longer-term product direction and proposed acceptance tests: [Knowledge architec
 
 [XDOF continuity demo](xdof-demo.md) lays out the evidence, conversation brief and fresh-chat readback for a one-minute recording.
 
-[Plugin surfaces](plugin-surfaces.md) records the live 15-tool inventory, tunnel versus hosted submission, and Events/Dot acceptance gates.
+[Plugin surfaces](plugin-surfaces.md) records the live 21-tool inventory, tunnel versus hosted submission, and Events/Dot acceptance gates.
+
+## Native QA run on December 10
+
+- **Connection and first use.** In Brave, the custom LinkTrail plugin reported **Tools refreshed**. Opened the live reader through the private ChatGPT connection, created the empty **LinkTrail QA — Public robotics papers** workspace, and enabled automatic imports there. A natural-language request found three public sources with zero manual URL pastes and zero LinkTrail import reviews. Live MCP readback showed ACT and Ember-0 as retrieved and Diffusion Policy as link-only in that run. The `-32001` error did not recur in these steps. A direct local call for a nonexistent tool returned `-32602`. The earlier failing tool and host state remain unknown.
+- **Original PDF.** The old reader fell back to extracted text for ACT. After switching to four concurrent chunks and refreshing the connection, the native app loaded the 5,353,485-byte, 18-page paper. Navigated from page 1 to page 3 and saw the original ALOHA Fig. 3 diagram, photo, caption and accessibility text layer. Brave automation timed out during a later page test. Exact passage selection, contextual drafts and restored reading position remain separate native checks.
+- **Studio and practice.** In ChatGPT, reached the decision, chose check and retry, revealed the synthetic result, approved its save in the QA workspace, and read the same attempt under **Saved prep**. The sidebar initially covered narrow-panel controls. The browser regression covers wide-to-narrow transitions. Studio gives the trace more space at wide widths. Cross-chat recovery still requires separate verification.
+- **Publisher fallback and duplicate views.** A live local test retrieved Diffusion Policy v5 as publisher HTML with figure provenance and retained the original PDF URL. ACT imports now use the publisher's title when the PDF lacks one. Native fallback retest is pending. ChatGPT mounted a second widget when the companion model invoked an app-rendering tool. The tool now guides data-only follow-ups through the existing workspace, and explicit Studio routing takes priority over a simultaneous source ID. Host deduplication is unverified.
+- **Explanation.** After refreshing the connection again, selected the joint-space-mapping text on native ACT page 3 and clicked **Explain this**. ChatGPT sent and answered the question without a second Send click. The reader stayed on page 3 while the answer appeared in the ChatGPT companion conversation. **Edit question** preserves a separate draft action, exercised in the browser harness. The old private-reader-widget warning disappeared from settings after refresh.
+- **One learning journey.** In native ChatGPT, opened the ACT PDF, followed **Try action chunking in Studio**, and changed planned actions from three to five. Verified zero uncorrected actions with the default verifier and five with verification off. **Practice this in an interview** opened the same workspace's Interview Prep with the source-linked ACT page and **Saved prep**. The browser harness additionally saved a prediction with the exact versioned passage and verified its independent readback. Approved briefs preserve summaries and evidence, with saving and reopening tested in the browser harness.
+- **Website and fresh chat.** Native ChatGPT rendered RoboHarm's source sections, scoring text, publisher link and linked-source shelf. The Robocurve job-to-RoboHarm link and Back passed in the browser harness. A fresh native Work chat discovered the LinkTrail composer mention and read the existing QA workspace and ACT source through LinkTrail. The activity showed the open operation, but the host displayed only the chat response in that view. [Open ACT PDF, native QA chat](https://chatgpt.com/c/6b1b1ab4-4a6c-83e8-a71a-4e897f17ca87)
+
+The reader directly carries PDF files up to 6,000,000 bytes and 60 pages, with up to 400,000 bytes of extracted text, 192 KiB per asset chunk, four concurrent chunk calls after the initial metadata response, an eight-second index budget, and a 25-second client load budget. It paints pages near the viewport. Original links are retained for supported publisher HTML fallbacks and external-only results.
 
 The in-panel practice flow uses a question template selected from saved source text or the current passage. It displays the evidence, offers a self-check, and can save the answer with versioned provenance. Model feedback remains a separate ChatGPT action. Refresh the native plugin after the reader resource URI change.
 
@@ -90,13 +102,13 @@ Deployment decision: Sites supports workspace MCP plugins, but the as-is LinkTra
 | Tool discovery and live end-to-end write/read | MCP Inspector and local MCP integration tests | PASS. 0 errors; one SDK-generated mention-schema warning. |
 | Selection context including original URL and resolved URL, no automatic message, user-triggered draft, cancel, save/reopen | Browser with emulated MCP Apps host and real backend | PASS |
 | Linked arXiv abstract, versioned HTML, section jump, selection, and PDF fallback | Browser with emulated MCP Apps host and real backend | PASS |
-| Original PDF pages, selectable text, page/version selection, figures and fallback | Deterministic PDF browser harness | PASS locally; native ChatGPT NOT TESTED |
+| Original PDF pages, selectable text, page/version selection, figures and fallback | Browser harness and native ChatGPT | Harness PASS. Native ACT original pages 1–3 and figure verified. Native exact selection and fallback still pending. |
 | Unrelated-topic connections; evidence versus suggestions/hypotheses | Node integration tests | PASS |
 | Source/version/section reading continuity and write cancellation | Node and browser harnesses | PASS locally |
 | Local package template and ZIP entry checks | Package check and test archive | PASS |
 | Listing inputs | Plugin Eval | FAIL. Website, privacy and terms URLs missing. |
 | Hosted endpoint and draft ZIP acceptance | Platform | NOT TESTED. Stable endpoint pending. The latest file chooser leaves identity acceptance unverified. |
-| Actual ChatGPT panel, message handling, @mentions and sidebar | Native ChatGPT | NOT TESTED. Tunnel runtime credential pending. |
+| Actual ChatGPT panel, message handling, @mentions and sidebar | Native ChatGPT | Private connection refresh, viewer, natural-language import, ACT PDF, contextual one-click explanation, Studio and Interview Prep verified. Plugin composer mention and fresh Work data readback verified. Saved-resource mentions, global sidebar entry and fresh Work widget mount pending. |
 | Native one-minute demo and final form | Hackathon submission | NOT TESTED. Requires native run and successful ZIP upload. |
 | Dots/MCP Events | Native ChatGPT | NOT TESTED. Stretch scope. |
 

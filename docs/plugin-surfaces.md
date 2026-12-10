@@ -23,7 +23,7 @@ Two tools can render the app. Most write operations are preview payload options 
 
 ## Events and Dots
 
-The live server did not advertise an Events capability. The proposed first event is a change to one opted-in public benchmark. A user specifies a monitored source and objective in Work or a Dot. ChatGPT lists and subscribes to supported events through authenticated MCP. LinkTrail verifies the callback, monitors only the authorized scope, and sends signed version or change references using stable event IDs. A Dot retrieves the affected sources, explains what changed, and proposes a brief or follow-up for review. An event notification is distinct from successful Dot reasoning and from an approved save.
+The live server does not advertise an Events capability. A first implementation can use one company or research feed chosen by the user and a role or topic filter. ChatGPT would list and subscribe to supported events through authenticated MCP. LinkTrail would verify the callback, monitor the approved feed, and send signed events for matching new posts using stable IDs. A Dot could fetch the public posting, explain its relevance to the workspace objective and prepare a source proposal. Current automatic imports apply to in-chat requests, with separate consent from any future monitoring.
 
 Verify one event delivery, deduplication on retry, denied cross-user access, unsubscribe, and an actual Dot conversation with an independently reopened proposal. Keep synthetic event rehearsals separate from native delivery. See [OpenAI MCP Events](https://developers.openai.com/plugins/build/mcp-events).
 

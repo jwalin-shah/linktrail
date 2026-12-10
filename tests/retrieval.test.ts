@@ -87,6 +87,29 @@ test("rejects missing, malformed, unsupported and nonpublic destinations", async
 });
 
 const live = process.env.LINKTRAIL_LIVE_SOURCES === "1";
+test("uses the publisher paper title when the ACT PDF has no title metadata", { skip: !live, timeout: 20_000 }, async () => {
+  const source = await retrieveSource("https://arxiv.org/pdf/2304.13705");
+  assert.equal(source.status, "retrieved");
+  assert.equal(source.type, "pdf");
+  assert.match(source.title, /Learning Fine-Grained Bimanual Manipulation with Low-Cost Hardware/);
+  assert.equal(source.sections.length, 18);
+  assert.ok(source.assets?.some(({ id }) => id === "paper"));
+});
+
+test("keeps the original oversized PDF and reads the same arXiv revision in publisher HTML", { skip: !live, timeout: 20_000 }, async () => {
+  const original = "https://arxiv.org/pdf/2303.04137v5";
+  const source = await retrieveSource(original);
+  assert.equal(source.status, "retrieved");
+  assert.equal(source.type, "paper");
+  assert.equal(source.originalUrl, original);
+  assert.equal(source.canonicalUrl, "https://arxiv.org/html/2303.04137v5");
+  assert.match(source.message ?? "", /publisher’s HTML/);
+  assert.match(source.title, /Diffusion Policy/);
+  assert.ok(source.sections.length > 5);
+  assert.ok(source.figures?.length);
+  assert.ok(!source.assets?.some(({ id }) => id === "paper"));
+});
+
 test("retrieves live job posting and follows verified source links", { skip: !live, timeout: 40_000 }, async () => {
   const job = await retrieveSource("https://robocurve.org/careers/mts-frontier-robotics-evals/");
   assert.equal(job.status, "retrieved");
