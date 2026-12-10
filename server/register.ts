@@ -8,7 +8,7 @@ import { RetrievalError } from "./retrieval.js";
 import { ASSET_CHUNK, PDF_BYTES } from "./paper-assets.js";
 import { connectionInput, connectionOutput, connections } from "./connections.js";
 
-export const APP_URI = "ui://linktrail/research-v1";
+export const APP_URI = "ui://linktrail/research-v2";
 const uiMime = "text/html;profile=mcp-app";
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
 const stateSchema = z.object({

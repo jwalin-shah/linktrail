@@ -151,6 +151,7 @@ textarea { min-height: 55px; resize: vertical; }
 .brief { overflow-wrap: anywhere; }
 .brief summary { cursor: pointer; font-weight: 700; margin-bottom: 8px; }
 .brief-text { white-space: pre-wrap; }
+.practice-evidence { overflow-wrap: anywhere; }
 
 .reading-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 170px); flex: 1; min-height: 0; }
 .reading-layout:not(:has(.research-shelf)) { grid-template-columns: 1fr; }

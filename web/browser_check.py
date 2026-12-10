@@ -179,6 +179,9 @@ def fixture(extra_seed=None):
         else:
             raise RuntimeError("LinkTrail test server did not become healthy")
 
+        resource = next(item["uri"] for item in rpc(port, "resources/list")["resources"]
+                        if item["name"] == "linktrail-reader")
+
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *args):
                 return
@@ -191,7 +194,7 @@ def fixture(extra_seed=None):
 
             def do_GET(self):
                 if self.path == "/widget":
-                    widget = rpc(port, "resources/read", {"uri": "ui://linktrail/research-v1"})
+                    widget = rpc(port, "resources/read", {"uri": resource})
                     self.payload("text/html; charset=utf-8", widget["contents"][0]["text"])
                 else:
                     self.payload("text/html; charset=utf-8", HOST)
@@ -391,6 +394,32 @@ def check(base, port, screenshot):
         page.goto(f"{base}/?workspace=Interview+prep+check&interview=1")
         expect(frame.get_by_role("region", name="Saved prep")).to_contain_text("controlled retry", timeout=20_000)
         print("PASS one review creates and fills an interview workspace, contextual research draft, and saved practice reload")
+
+        page.goto(f"{base}/?workspace=XDOF&interview=1")
+        frame.get_by_role("button", name="Practice a saved source").click()
+        expect(frame.get_by_label("Practice question")).not_to_have_value("")
+        expect(frame.get_by_role("complementary", name="Practice source")).to_contain_text("Ember-0")
+        frame.get_by_label("Your independent answer").fill("Compare the reported outcome against an independent observation.")
+        frame.get_by_text("Self-check your answer", exact=True).click()
+        expect(frame.get_by_text("Did you answer the question directly?")).to_be_visible()
+        assert page.evaluate("window.messages.length") == 0
+        frame.get_by_role("button", name="Save answer").click()
+        expect(frame.get_by_role("dialog", name="Review change")).to_contain_text("1 supporting passages")
+        frame.get_by_role("button", name="Confirm", exact=True).click()
+        expect(frame.get_by_role("region", name="Saved prep")).to_contain_text("independent observation")
+        xdo_workspaces = rpc(port, "tools/call", {"name": "research_list_workspaces"})["structuredContent"]["workspaces"]
+        xdo_id = next(w["id"] for w in xdo_workspaces if w["title"] == "XDOF")
+        saved_prep = rpc(port, "tools/call", {"name": "research_get_workspace",
+                                            "arguments": {"workspaceId": xdo_id}})["structuredContent"]["entries"][0]
+        assert saved_prep["kind"] == "learning_attempt" and saved_prep["evidence"][0]["version"]
+        frame.get_by_role("button", name="Read", exact=True).click()
+        frame.get_by_role("button", name="Ember-0:", exact=False).first.click()
+        expect(frame.locator(".source-header h1")).to_contain_text("Ember-0")
+        select_passage(frame)
+        frame.get_by_role("button", name="Interview question", exact=True).click()
+        expect(frame.get_by_role("complementary", name="Practice source")).to_be_visible()
+        assert page.evaluate("window.messages.length") == 0
+        print("PASS source and passage practice stay in the panel, with self-check and saved evidence")
 
         page.goto(f"{base}/?preview=brief")
         expect(frame.get_by_role("dialog", name="Review change")).to_contain_text("How should we measure false completion?")

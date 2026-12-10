@@ -27,7 +27,7 @@ export const payloads = {
   save_question: z.object({ sourceId: id.optional(), version: id.optional(), sectionId: id.optional(), text, passage: text.optional() }),
   save_finding: z.object({ text, evidence }),
   save_hypothesis: z.object({ text, evidence }),
-  save_learning_attempt: z.object({ text, answer: text, feedback: text.optional() }),
+  save_learning_attempt: z.object({ text, answer: text, feedback: text.optional(), evidence: evidence.optional() }),
   save_conversation_brief: z.object({
     title: z.string().trim().min(1).max(100),
     text,

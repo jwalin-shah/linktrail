@@ -309,9 +309,11 @@ export class Store {
           confidence: "unrated", ...(operation === "save_hypothesis" ? { status: "untested" } : {}) };
         break;
       }
-      case "save_learning_attempt":
-        record = payloads.save_learning_attempt.parse(body);
+      case "save_learning_attempt": {
+        const { evidence, ...attempt } = payloads.save_learning_attempt.parse(body);
+        record = { ...attempt, ...(evidence ? { evidence: evidence.map((item) => this.passage(owner, item)) } : {}) };
         break;
+      }
       case "save_conversation_brief": {
         const { evidence, ...brief } = payloads.save_conversation_brief.parse(body);
         record = { ...brief, evidence: (evidence ?? []).map((item) => this.passage(owner, item)) };
