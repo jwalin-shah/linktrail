@@ -35,6 +35,7 @@ const options = new URLSearchParams(location.search);
 const extensionEnabled = options.get("extensions") !== "0";
 window.contexts = [];
 window.messages = [];
+window.openLinks = [];
 window.tools = [];
 function respond(id, result) {
   widget.contentWindow.postMessage({ jsonrpc: "2.0", id, result }, "*");
@@ -100,6 +101,7 @@ window.addEventListener("message", async ({ source, data }) => {
         window.messages.push(params);
         return respond(id, {});
       case "ui/open-link":
+        window.openLinks.push(params);
         return respond(id, {});
     }
   } catch (err) {
@@ -122,20 +124,26 @@ def rpc(port, method, params=None):
     })
     with urllib.request.urlopen(request, timeout=40) as response:
         raw = response.read().decode()
-    body = next((line[6:] for line in raw.splitlines() if line.startswith("data: ")), raw)
+    # SSE is delimited by LF, not Python's broader Unicode splitlines(). The
+    # bundled JavaScript can contain U+0085/U+2028 inside a valid JSON string.
+    data_lines = [line[6:] if line.startswith("data: ") else line[5:]
+                  for line in raw.split("\n") if line.startswith("data:")]
+    body = "\n".join(data_lines) if data_lines else raw
     envelope = json.loads(body)
     assert "error" not in envelope, envelope
     return envelope["result"]
 
 
 @contextlib.contextmanager
-def fixture():
+def fixture(extra_seed=None):
     data = tempfile.TemporaryDirectory(prefix="linktrail-browser-")
     with socket.socket() as available:
         available.bind(("127.0.0.1", 0))
         port = available.getsockname()[1]
     env = {**os.environ, "LINKTRAIL_DB": str(Path(data.name) / "browser.sqlite"), "PORT": str(port)}
     subprocess.run(["npm", "run", "seed"], cwd=PROJECT, env=env, check=True)
+    if extra_seed:
+        subprocess.run(["node", "--import", "tsx", extra_seed], cwd=PROJECT, env=env, check=True)
     # Start Node directly so terminating the child also releases its listening socket.
     process = subprocess.Popen(["node", "--import", "tsx", "server/http.ts"], cwd=PROJECT, env=env)
     try:
@@ -272,6 +280,10 @@ def check(base, port, screenshot):
         frame.get_by_role("button", name="Save highlight").click()
         expect(frame.get_by_role("dialog", name="Review change")).to_contain_text(exact)
         frame.get_by_role("button", name="Cancel").click()
+        expect(frame.get_by_role("dialog", name="Review change")).to_have_count(0)
+        canceled_token = page.evaluate("window.tools.findLast(call => call.name === 'research_cancel_write').args.token")
+        canceled = rpc(port, "tools/call", {"name": "research_commit_write", "arguments": {"token": canceled_token}})
+        assert canceled["isError"] and canceled["structuredContent"]["error"]["code"] == "PREVIEW_EXPIRED"
         frame.get_by_role("button", name="Updates").click()
         expect(frame.locator(".view-panel .card")).to_have_count(0)
         frame.get_by_role("button", name="Read", exact=True).click()
@@ -306,10 +318,23 @@ def check(base, port, screenshot):
         frame.get_by_text("Reading progress", exact=True).click()
         frame.get_by_role("button", name="Enable", exact=True).click()
         expect(frame.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+        reader = frame.locator(".reader")
+        reader.evaluate("node => { node.scrollTop = (node.scrollHeight - node.clientHeight) * 0.4; }")
+        before_navigation = page.evaluate("window.tools.length")
         frame.get_by_role("button", name="Previous source").click()
-        page.wait_for_function("window.tools.some(call => call.name === 'research_set_reading' && call.args.action === 'save')")
+        expect(title).to_contain_text("Frontier Robotics")
+        navigation_tools = page.evaluate("start => window.tools.slice(start)", before_navigation)
+        last_checkpoint = next(call for call in navigation_tools if call["name"] == "research_set_reading")
+        assert navigation_tools.index(last_checkpoint) < next(i for i, call in enumerate(navigation_tools) if call["name"] == "research_get_source")
+        saved = rpc(port, "tools/call", {"name": "research_resume_reading", "arguments": {"workspaceId": context["workspaceId"]}})["structuredContent"]["reading"]
+        assert (saved["sourceId"], saved["version"], saved["sectionId"]) == tuple(last_checkpoint["args"][key] for key in ("sourceId", "version", "sectionId"))
+        assert abs(saved["position"] - 0.4) < 0.04 and last_checkpoint["args"]["eventId"]
         page.reload()
         expect(title).to_contain_text("RoboHarm", timeout=20_000)
+        page.wait_for_function("""expected => {
+            const reader = document.querySelector("iframe").contentDocument.querySelector(".reader");
+            return Math.abs(reader.scrollTop / Math.max(1, reader.scrollHeight - reader.clientHeight) - expected) < 0.04;
+        }""", arg=saved["position"])
         frame.get_by_text("Reading progress", exact=True).click()
         frame.get_by_role("button", name="Pause", exact=True).click()
         expect(frame.get_by_role("button", name="Enable", exact=True)).to_be_visible()

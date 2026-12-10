@@ -6,9 +6,14 @@ import { request as requestHttps } from "node:https";
 import { load, type CheerioAPI } from "cheerio";
 import type { AnyNode, Element } from "domhandler";
 import ipaddr from "ipaddr.js";
+import { encodeFigure, FIGURE_INPUT_BYTES, indexPdf, PDF_BYTES, type ReaderAsset } from "./paper-assets.js";
 
 export type SourceType = "web" | "paper" | "pdf" | "github" | "media";
-export type SourceSection = { id: string; heading: string; anchor: string; text: string; html: string };
+export type SourceSection = {
+  id: string; heading: string; anchor: string; text: string; html: string;
+  page?: { number: number; width: number; height: number };
+};
+export type SourceFigure = { id: string; sectionId: string; url: string; caption?: string; alt?: string };
 export type SourceLink = {
   id: string;
   url: string;
@@ -29,6 +34,8 @@ export type RetrievedSource = {
   version: string;
   sections: SourceSection[];
   links: SourceLink[];
+  figures?: SourceFigure[];
+  assets?: ReaderAsset[];
   message?: string;
 };
 
@@ -96,7 +103,7 @@ function bounded<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-async function openPublic(url: URL, signal: AbortSignal): Promise<IncomingMessage> {
+async function openPublic(url: URL, signal: AbortSignal, accept = "text/html, application/xhtml+xml, text/plain, application/pdf;q=0.8, */*;q=0.2"): Promise<IncomingMessage> {
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
   const addresses = await bounded(lookup(hostname, { all: true }), signal);
   if (!addresses.length || addresses.some(({ address }) => !publicIp(address))) {
@@ -123,7 +130,7 @@ async function openPublic(url: URL, signal: AbortSignal): Promise<IncomingMessag
       lookup: pinnedLookup,
       signal,
       headers: {
-        Accept: "text/html, application/xhtml+xml, text/plain, application/pdf;q=0.8, */*;q=0.2",
+        Accept: accept,
         "Accept-Encoding": "identity",
         "User-Agent": "LinkTrail/0.1 (user-initiated research reader)",
       },
@@ -219,6 +226,7 @@ export function extractHtml(html: string, base: URL) {
   const root = elements($);
   root.find([...suppress, "[hidden]", '[aria-hidden="true"]'].join(",")).remove();
   const links: SourceLink[] = [];
+  const figures: SourceFigure[] = [];
   const sections: SourceSection[] = [createSection("Overview", 0)];
   const canonical = linkUrl($('link[rel="canonical"]').first().attr("href"), base);
   const canonicalUrl = canonical?.origin === base.origin ? canonical.href : base.href;
@@ -262,6 +270,19 @@ export function extractHtml(html: string, base: URL) {
       const label = clean($(node).text() || $(node).attr("aria-label") || url?.hostname || "").slice(0, 240);
       return url && label ? addLink(node, url, label, body.trim() || escapeHtml(label)) : body;
     }
+    if (name === "img" && $(node).closest("figure").length && figures.length < 6) {
+      const figure = $(node).closest("figure");
+      const url = linkUrl($(node).attr("src"), base);
+      const caption = clean(figure.find("figcaption").first().text()).slice(0, 1000) || undefined;
+      const alt = clean($(node).attr("alt") || "").slice(0, 200) || undefined;
+      if (url && url.origin === base.origin && (caption || alt)) {
+        const id = `figure-${figures.length + 1}`;
+        figures.push({ id, sectionId: current.id, url: url.href, caption, alt });
+        if ($(node).parents("a").length) return `<span data-figure-id="${id}">${escapeHtml(alt || "Original image")}</span>`;
+        const fallback = addLink(node, url, alt || "Open original figure", escapeHtml(alt || "Open original figure"));
+        return `<span data-figure-id="${id}">${fallback}</span>`;
+      }
+    }
     if (name === "img" && $(node).parents("a").length) {
       return escapeHtml(clean($(node).attr("alt") || "").slice(0, 200));
     }
@@ -272,6 +293,7 @@ export function extractHtml(html: string, base: URL) {
       return url ? addLink(node, url, label, escapeHtml(label)) : escapeHtml(label);
     }
     if (name === "br" || name === "hr") return `<${name}>`;
+    const firstFigure = figures.length;
     const body = children();
     if (!markup.has(name) || !body.trim()) return body;
     // Preserve table spans using capped integers only. Every other attribute is authored here.
@@ -281,15 +303,20 @@ export function extractHtml(html: string, base: URL) {
         return Number.isInteger(value) && value > 1 && value <= 40 ? [` ${key}="${value}"`] : [];
       }).join("")
       : "";
-    return `<${name}${spanAttrs}>${body}</${name}>`;
+    const figureControls = name === "figure"
+      ? figures.slice(firstFigure).map(({ id }) => `<span data-figure-controls="${id}"></span>`).join("")
+      : "";
+    return `<${name}${spanAttrs}>${body}${figureControls}</${name}>`;
   }
 
   function append(node: AnyNode) {
     const firstLink = links.length;
+    const firstFigure = figures.length;
     const fragment = render(node);
     if (!fragment.trim()) return;
     if (rendered + fragment.length > MAX_RENDERED) {
       links.length = firstLink;
+      figures.length = firstFigure;
       return;
     }
     current.html += fragment;
@@ -335,7 +362,7 @@ export function extractHtml(html: string, base: URL) {
   for (const node of root.contents().toArray()) walk(node);
   const result = sections.map((section) => ({ ...section, text: clean(section.text) }))
     .filter((section, index) => index > 0 || section.text || section.html);
-  return { title, author, canonicalUrl, sections: result, links };
+  return { title, author, canonicalUrl, sections: result, links, ...(figures.length ? { figures } : {}) };
 }
 
 function external(originalUrl: string, resolvedUrl: URL, type: SourceType, message: string): RetrievedSource {
@@ -347,8 +374,8 @@ function external(originalUrl: string, resolvedUrl: URL, type: SourceType, messa
   };
 }
 
-async function readBody(res: IncomingMessage) {
-  if (Number(res.headers["content-length"]) > MAX_BYTES) {
+async function readBytes(res: IncomingMessage, maxBytes: number) {
+  if (Number(res.headers["content-length"]) > maxBytes) {
     res.destroy();
     throw new RetrievalError("too_large", "This source exceeds the in-reader size limit. Open the original instead.");
   }
@@ -357,18 +384,76 @@ async function readBody(res: IncomingMessage) {
   for await (const chunk of res) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     bytes += buffer.byteLength;
-    if (bytes > MAX_BYTES) {
+    if (bytes > maxBytes) {
       throw new RetrievalError("too_large", "This source exceeds the in-reader size limit. Open the original instead.");
     }
     chunks.push(buffer);
   }
+  return Buffer.concat(chunks);
+}
+
+async function readBody(res: IncomingMessage) {
+  const body = await readBytes(res, MAX_BYTES);
   const charset = res.headers["content-type"]?.match(/charset=["']?([\w-]+)/i)?.[1] || "utf-8";
-  const body = Buffer.concat(chunks);
   try {
     return new TextDecoder(charset).decode(body);
   } catch {
     return body.toString("utf8");
   }
+}
+
+async function retrievePdf(res: IncomingMessage, originalUrl: string, url: URL, parentSignal: AbortSignal): Promise<RetrievedSource> {
+  try {
+    return await preparePdf(await readBytes(res, PDF_BYTES), originalUrl, url, parentSignal);
+  } catch (error) {
+    return external(originalUrl, url, "pdf", error instanceof RetrievalError && error.code === "too_large"
+      ? "This PDF exceeds the 6 MB reader limit. Open the original to read it."
+      : "This PDF could not be retrieved. Open the original to check access.");
+  }
+}
+
+export async function preparePdf(body: Buffer, originalUrl: string, url: URL, parentSignal: AbortSignal): Promise<RetrievedSource> {
+  const fallback = (message: string) => external(originalUrl, url, "pdf", message);
+  const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(8_000)]);
+  try {
+    if (body.length > PDF_BYTES) return fallback("This PDF exceeds the 6 MB reader limit. Open the original to read it.");
+    if (body.toString("ascii", 0, 5) !== "%PDF-") {
+      return fallback("The original did not return a readable PDF. Open the original to check access.");
+    }
+    const { pages, title, author } = await indexPdf(body, signal);
+    const sections = pages.map(({ width, height, text }, index) => {
+      const number = index + 1;
+      const { id, heading } = createSection(`Page ${number}`, index);
+      return { id, heading, anchor: `page=${number}`, text, html: "", page: { number, width, height } };
+    });
+    return {
+      title: title || url.pathname.split("/").filter(Boolean).at(-1) || url.hostname,
+      author, originalUrl, canonicalUrl: url.href, type: "pdf", status: "retrieved",
+      retrievedAt: new Date().toISOString(), version: createHash("sha256").update("pdf-v1\0").update(body).digest("hex"),
+      sections, links: [], assets: [{ id: "paper", mime: "application/pdf", base64: body.toString("base64") }],
+    };
+  } catch {
+    return fallback("This PDF could not be prepared for the reader. Open the original for the complete paper.");
+  }
+}
+
+async function retrieveFigure(figure: SourceFigure, parentSignal: AbortSignal): Promise<ReaderAsset | undefined> {
+  const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(3_500)]);
+  try {
+    const res = await openPublic(checkUrl(figure.url), signal, "image/png, image/jpeg, image/webp, image/gif");
+    const encoding = res.headers["content-encoding"]?.toLowerCase();
+    const type = res.headers["content-type"]?.split(";")[0].trim().toLowerCase() || "";
+    if (res.statusCode !== 200 || (encoding && encoding !== "identity") ||
+      !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(type)) {
+      res.destroy();
+      return undefined;
+    }
+    const raster = await encodeFigure(await readBytes(res, FIGURE_INPUT_BYTES), type);
+    if (raster) return { id: figure.id, mime: "image/webp", base64: raster.toString("base64") };
+  } catch {
+    // Keep the source-owned link and caption if the raster could not be fetched safely.
+  }
+  return undefined;
 }
 
 export async function retrieveSource(rawUrl: string): Promise<RetrievedSource> {
@@ -407,7 +492,10 @@ export async function retrieveSource(rawUrl: string): Promise<RetrievedSource> {
       const contentType = res.headers["content-type"]?.split(";")[0].trim().toLowerCase() || "";
       const encoding = res.headers["content-encoding"]?.toLowerCase();
       const type = sourceType(url, contentType);
-      if ((encoding && encoding !== "identity") || type === "pdf" || type === "media" ||
+      if ((!encoding || encoding === "identity") && type === "pdf") {
+        return await retrievePdf(res, originalUrl, url, signal);
+      }
+      if ((encoding && encoding !== "identity") || type === "media" ||
         !["text/html", "application/xhtml+xml", "text/plain", ""].includes(contentType)) {
         res.destroy();
         return external(originalUrl, url, type, "Open the original to view this format.");
@@ -417,9 +505,12 @@ export async function retrieveSource(rawUrl: string): Promise<RetrievedSource> {
       if (!content.sections.some((section) => section.text || section.html)) {
         return external(originalUrl, url, type, "The source provides no readable content here. Open the original.");
       }
+      const assets = (await Promise.all((content.figures ?? []).map((figure) => retrieveFigure(figure, signal))))
+        .filter((asset): asset is ReaderAsset => Boolean(asset));
       return {
         ...content, originalUrl, type, status: "retrieved", retrievedAt: new Date().toISOString(),
-        version: digest(JSON.stringify({ ...content, type })),
+        ...(assets.length ? { assets } : {}),
+        version: digest(JSON.stringify({ ...content, type, ...(assets.length ? { assets } : {}) })),
       };
     }
     throw new RetrievalError("unavailable", "The source exceeds the redirect limit or has an incomplete redirect.");

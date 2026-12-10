@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { payloads, ResearchError, type Operation, type PreviewInput, type ReadingInput, workspaceSchema } from "./contracts.js";
+import { payloads, ResearchError, type Operation, type PreviewInput, type Reading, type ReadingInput, workspaceSchema } from "./contracts.js";
 import { retrieveSource, type RetrievedSource } from "./retrieval.js";
 
 type Workspace = z.infer<typeof workspaceSchema>;
@@ -9,7 +9,6 @@ type Source = RetrievedSource & { id: string; workspaceId: string };
 type Anchor = { workspaceId: string; sourceId: string; version: string; sectionId: string; passage: string };
 type Receipt = { workspaceId: string; sourceId?: string; version?: string; entryId?: string };
 type Pending = { workspaceId: string | null; expected: number | null; operation: Operation; payload: string; receipt: string | null; expires: number };
-type Reading = { enabled: boolean; sourceId?: string; version?: string; sectionId?: string; position?: number; activeSeconds?: number; revisitedSections?: string[] };
 type Origin = { sourceId: string; version: string; linkId: string; url: string; type: string; context: string; sectionId: string; depth: number };
 
 const now = () => new Date().toISOString();
@@ -56,6 +55,10 @@ export class Store {
       CREATE TABLE IF NOT EXISTS reading (
         workspaceId TEXT PRIMARY KEY REFERENCES workspace(id), data TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS readingEvent (
+        workspaceId TEXT NOT NULL REFERENCES reading(workspaceId) ON DELETE CASCADE,
+        eventId TEXT NOT NULL, PRIMARY KEY(workspaceId, eventId)
+      );
       CREATE VIRTUAL TABLE IF NOT EXISTS passages USING fts5(workspaceId UNINDEXED, sourceId UNINDEXED, version UNINDEXED, sectionId UNINDEXED, heading, body);
     `);
   }
@@ -99,7 +102,7 @@ export class Store {
     return { ...a, title: source.title, url: source.canonicalUrl, heading: section!.heading,
       anchor: section!.anchor, context: exact.slice(Math.max(0, offset - 220), offset + passage.length + 220) };
   }
-  search(owner: string, query: string, workspaceId?: string, limit = 12) {
+  search(owner: string, query: string, workspaceId?: string, limit = 12, exclude?: { workspaceId: string; url: string }) {
     if (workspaceId) this.workspace(owner, workspaceId);
     const words = [...new Set(query.match(/[\p{L}\p{N}]+/gu) ?? [])].slice(0, 10);
     if (!words.length) return [];
@@ -110,8 +113,13 @@ export class Store {
       FROM passages p JOIN source s ON s.id=p.sourceId AND s.version=p.version
       JOIN workspace w ON w.id=s.workspaceId
       WHERE passages MATCH ? AND w.owner=? AND (? IS NULL OR w.id=?)
-      ORDER BY rank LIMIT ?
-    `).all(words.map((word) => `"${word}"`).join(" OR "), owner, workspaceId ?? null, workspaceId ?? null, limit);
+        AND (? IS NULL OR w.id<>?) AND (? IS NULL OR s.canonicalUrl<>?)
+      ORDER BY rank, s.canonicalUrl, p.workspaceId, p.sectionId LIMIT ?
+    `).all(words.map((word) => `"${word}"`).join(" OR "), owner, workspaceId ?? null, workspaceId ?? null,
+      exclude?.workspaceId ?? null, exclude?.workspaceId ?? null, exclude?.url ?? null, exclude?.url ?? null, limit) as {
+      workspaceId: string; sourceId: string; version: string; sectionId: string; heading: string;
+      excerpt: string; workspaceTitle: string; url: string;
+    }[];
   }
   private atomic<T>(run: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");
@@ -161,10 +169,24 @@ export class Store {
   private pending(owner: string, token: string): Pending {
     const item = this.db.prepare("SELECT workspaceId,expected,operation,payload,receipt,expires FROM pending WHERE token=? AND owner=?").get(token, owner) as Pending | undefined;
     if (!item || (!item.receipt && item.expires < Date.now())) throw new ResearchError("PREVIEW_EXPIRED", "This preview is unavailable or expired.");
-    if (!item.receipt && item.workspaceId && this.workspace(owner, item.workspaceId).version !== item.expected) {
-      throw new ResearchError("STALE_WORKSPACE", "The workspace changed after preview. Review the operation again.");
+    if (item.workspaceId) {
+      const current = this.workspace(owner, item.workspaceId);
+      if (!item.receipt && current.version !== item.expected) {
+        throw new ResearchError("STALE_WORKSPACE", "The workspace changed after preview. Review the operation again.");
+      }
     }
+    if (item.receipt && !item.workspaceId) this.workspace(owner, parse<Receipt>(item.receipt).workspaceId);
     return item;
+  }
+  cancel(owner: string, token: string): { cancelled: boolean } {
+    return this.atomic(() => {
+      const item = this.db.prepare("SELECT workspaceId, receipt FROM pending WHERE token=? AND owner=?").get(token, owner);
+      if (!item) return { cancelled: true };
+      if (item.workspaceId) this.workspace(owner, String(item.workspaceId));
+      if (item.receipt) return { cancelled: false };
+      this.db.prepare("DELETE FROM pending WHERE token=? AND owner=?").run(token, owner);
+      return { cancelled: true };
+    });
   }
   async commit(owner: string, token: string): Promise<Receipt> {
     const item = this.pending(owner, token);
@@ -257,7 +279,10 @@ export class Store {
   reading(owner: string, workspaceId: string): Reading | null {
     this.workspace(owner, workspaceId);
     const row = this.db.prepare("SELECT data FROM reading WHERE workspaceId=?").get(workspaceId);
-    return row ? parse<Reading>(row.data) : null;
+    if (!row) return null;
+    const state = parse<Reading>(row.data);
+    if (state.enabled && !state.trackingId) state.trackingId = `legacy:${workspaceId}`;
+    return state;
   }
   setReading(owner: string, args: ReadingInput): Reading | null {
     return this.atomic(() => {
@@ -266,17 +291,23 @@ export class Store {
         this.db.prepare("DELETE FROM reading WHERE workspaceId=?").run(args.workspaceId);
         return null;
       }
+      if (args.action === "pause" && !previous) return null;
       let state: Reading = { ...previous, enabled: args.action === "enable" || (args.action === "save" && Boolean(previous?.enabled)) };
+      if (args.action === "enable" && !previous?.enabled) state.trackingId = randomUUID();
       if (args.action === "save") {
-        if (!state.enabled) return previous;
+        if (Boolean(args.eventId) !== Boolean(args.trackingId)) {
+          throw new ResearchError("INVALID_READING_EVENT", "Reading events require both an event ID and a tracking ID.");
+        }
+        if (!previous?.enabled || (args.trackingId && args.trackingId !== previous.trackingId)) return previous;
+        if (args.eventId && this.db.prepare("SELECT 1 FROM readingEvent WHERE workspaceId=? AND eventId=?").get(args.workspaceId, args.eventId)) return previous;
         if (!args.sourceId || !args.version) throw new ResearchError("MISSING_SOURCE", "A source and version are required.");
-        const source = this.source(owner, args.workspaceId, args.sourceId);
-        if (source.version !== args.version) throw new ResearchError("STALE_VERSION", "Reading position is for an older revision.");
+        const source = this.source(owner, args.workspaceId, args.sourceId, args.version);
         if (args.sectionId && !source.sections.some((s) => s.id === args.sectionId)) throw new ResearchError("INVALID_SECTION", "The reading section is unavailable.");
-        const revisited = previous?.sourceId === source.id && previous.sectionId === args.sectionId ? [] : args.sectionId ? [`${source.id}:${args.sectionId}`] : [];
+        const revisited = args.sectionId ? [`${source.id}:${source.version}:${args.sectionId}`] : [];
         state = { ...state, sourceId: args.sourceId, version: args.version, sectionId: args.sectionId,
-          position: args.position, activeSeconds: (previous?.activeSeconds ?? 0) + (args.activeSeconds ?? 0),
-          revisitedSections: [...new Set([...(previous?.revisitedSections ?? []), ...revisited])].slice(-40) };
+          position: args.position, activeSeconds: (previous.activeSeconds ?? 0) + (args.activeSeconds ?? 0),
+          revisitedSections: [...new Set([...(previous.revisitedSections ?? []), ...revisited])].slice(-40) };
+        if (args.eventId) this.db.prepare("INSERT INTO readingEvent VALUES(?,?)").run(args.workspaceId, args.eventId);
       }
       this.db.prepare("INSERT INTO reading VALUES(?,?) ON CONFLICT(workspaceId) DO UPDATE SET data=excluded.data").run(args.workspaceId, JSON.stringify(state));
       return state;

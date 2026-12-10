@@ -17,24 +17,63 @@ export const payloads = {
   save_learning_attempt: z.object({ text, answer: text, feedback: text.optional() }),
 };
 export type Operation = keyof typeof payloads;
+export const previewChangesSchema = z.object({
+  title: payloads.create_workspace.shape.title.optional(),
+  objective: z.string().max(3000).optional(),
+  url: payloads.import_source.shape.url.optional(),
+  sourceId: id.optional(), version: id.optional(), linkId: id.optional(), sectionId: id.optional(),
+  text: text.optional(), passage: text.optional(), note: text.optional(),
+  answer: text.optional(), feedback: text.optional(), evidence: evidence.optional(),
+});
 export const previewInput = z.object({
   workspaceId: id.optional(),
   operation: z.enum(["create_workspace", "import_source", "follow_link", "save_highlight", "save_question", "save_finding", "save_hypothesis", "save_learning_attempt"]),
-  payload: z.record(z.string(), z.unknown()),
+  payload: previewChangesSchema,
 });
 export type PreviewInput = z.infer<typeof previewInput>;
 export const readingInput = workspaceRef.extend({
   action: z.enum(["enable", "pause", "delete", "save"]),
   sourceId: id.optional(), version: id.optional(), sectionId: id.optional(),
   position: z.number().min(0).max(1).optional(), activeSeconds: z.number().int().min(0).max(60).optional(),
+  eventId: id.optional(), trackingId: id.optional(),
 });
 export type ReadingInput = z.infer<typeof readingInput>;
+export const readingSchema = z.object({
+  enabled: z.boolean(),
+  trackingId: id.optional(),
+  sourceId: id.optional(), version: id.optional(), sectionId: id.optional(),
+  position: z.number().min(0).max(1).optional(), activeSeconds: z.number().int().nonnegative().optional(),
+  revisitedSections: z.array(z.string()).optional(),
+});
+export type Reading = z.infer<typeof readingSchema>;
 export const workspaceSchema = z.object({
   id, title: z.string(), objective: z.string(), version: z.number().int(),
   createdAt: z.string(), updatedAt: z.string(), status: z.literal("active"),
 });
 export const sourceSchema = z.object({
   id, workspaceId: id, title: z.string(), canonicalUrl: z.string(), type: z.string(), status: z.string(), version: id,
+});
+export const passageSchema = anchor.extend({
+  title: z.string(), url: z.string(), heading: z.string(), anchor: z.string(), context: z.string(),
+});
+export const relationshipSchema = z.object({
+  sourceId: id, version: id, linkId: id, targetId: id, url: z.string(), type: z.string(),
+  context: z.string(), sectionId: id,
+});
+export const entrySchema = z.object({
+  id, kind: z.string(), createdAt: z.string(), text: z.string().optional(), note: z.string().optional(),
+  answer: z.string().optional(), feedback: z.string().optional(), status: z.string().optional(),
+  objective: z.string().optional(), reviewStatus: z.string().optional(), confidence: z.string().optional(),
+  sourceId: id.optional(), version: id.optional(), sectionId: id.optional(),
+  evidence: z.array(passageSchema).optional(),
+});
+export const sourceLinkSchema = z.object({
+  id, url: z.string(), label: z.string(), sectionId: id, context: z.string(),
+  type: z.enum(["link", "citation"]), provenance: z.enum(["hyperlink", "media"]),
+});
+export const searchMatchSchema = z.object({
+  workspaceId: id, sourceId: id, version: id, sectionId: id, heading: z.string(),
+  excerpt: z.string(), workspaceTitle: z.string(), url: z.string(),
 });
 export class ResearchError extends Error {
   constructor(readonly code: string, message: string) { super(message); }

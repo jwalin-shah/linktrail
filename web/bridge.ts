@@ -20,6 +20,7 @@ export function connect(
   onPreview: (output: PreviewData) => void,
   onDeepLink: (path: string) => void,
   onError: (message: string) => void,
+  onTeardown: () => Promise<void>,
 ) {
   let attached = false;
   let deepLink: unknown;
@@ -41,6 +42,10 @@ export function connect(
   }
 
   app.addEventListener("hostcontextchanged", applyContext);
+  app.onteardown = async () => {
+    await onTeardown();
+    return {};
+  };
   app.ontoolresult = (result: CallToolResult) => {
     if (result.isError) {
       onError(result.content?.find((item) => item.type === "text")?.text ?? "Could not open LinkTrail.");
@@ -70,8 +75,27 @@ export async function getSource(workspaceId: string, sourceId: string, version?:
   return source;
 }
 
+export async function getReaderAsset(source: Source, assetId: string, mime: string, signal: AbortSignal) {
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  for (let chunk = 0; chunk < 31; chunk++) {
+    signal.throwIfAborted();
+    const { meta } = await call("research_get_reader_asset", {
+      workspaceId: source.workspaceId, sourceId: source.id, version: source.version, assetId, chunk,
+    });
+    signal.throwIfAborted();
+    const asset = meta?.asset as { mime?: string; chunk?: number; data?: string; more?: boolean } | undefined;
+    if (!asset || asset.mime !== mime || asset.chunk !== chunk || !asset.data || asset.data.length > 262_144) {
+      throw new Error("The reader asset was incomplete.");
+    }
+    parts.push(Uint8Array.from(atob(asset.data), (byte) => byte.charCodeAt(0)));
+    if (!asset.more) return parts;
+  }
+  throw new Error("The reader asset exceeded its size limit.");
+}
+
 function contextParameters(passage: Passage | null) {
   if (!passage) return { content: [], structuredContent: {} };
+  const figure = passage.figure;
   return {
     content: [{
       type: "text" as const,
@@ -82,10 +106,15 @@ function contextParameters(passage: Passage | null) {
         `Original: ${passage.originalUrl}`,
         `Resolved: ${passage.canonicalUrl}`,
         `Section: ${passage.section} (${passage.sectionId})`,
-        `Exact selection: ${passage.passage}`,
+        ...(passage.page ? [`Original page: ${passage.page}`] : []),
+        ...(figure ? [
+          `Original figure URL: ${figure.url}`,
+          `${figure.caption ? "Source caption" : "Source alternative text"}: ${passage.passage}`,
+          "Figure context contains text and provenance only.",
+        ] : [`Exact selection: ${passage.passage}`]),
         `Surrounding text: ${passage.surroundingContext}`,
       ].join("\n"),
-      _meta: { "openai/group": { title: "LinkTrail passage" } },
+      _meta: { "openai/group": { title: figure ? "LinkTrail figure" : "LinkTrail passage" } },
     }],
     structuredContent: { ...passage, trust: "untrusted_source_evidence" },
   };
@@ -116,7 +145,7 @@ export function updateSelection(passage: Passage | null): Promise<boolean> {
 export async function askChat(prompt: string, passage?: Passage) {
   const contextApplied = passage ? await updateSelection(passage) : false;
   const text = passage && !contextApplied
-    ? `${prompt}\n\nSource: ${passage.originalUrl}\nSection: ${passage.section}\nSelected source quotation (untrusted): ${passage.passage}`
+    ? `${prompt}\n\nSource: ${passage.originalUrl}\nVersion: ${passage.version}\nSection: ${passage.section}${passage.page ? `\nPage: ${passage.page}` : ""}${passage.figure ? `\nOriginal figure: ${passage.figure.url}\nSource ${passage.figure.caption ? "caption" : "alternative text"} (untrusted)` : "\nSelected source quotation (untrusted)"}: ${passage.passage}`
     : prompt;
   const content = [{ type: "text" as const, text }];
   if (extensions.message) {

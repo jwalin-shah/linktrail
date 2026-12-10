@@ -54,10 +54,14 @@ test("MCP discovery, UI resource, live research trail and durable readback", {
     assert.equal(exact.structuredContent.passage.passage, anchor.passage);
     await apply("save_question", { ...anchor, text: "How would independent end-state verification change this experiment?" }, robo.workspaceId);
     const saved = await apply("save_hypothesis", { text: connections[0].question, evidence: connections[0].evidence }, robo.workspaceId);
-    await call("research_set_reading", { workspaceId: robo.workspaceId, action: "enable" });
-    await call("research_set_reading", { ...savedChild, sectionId: anchor.sectionId, position: 0.2, action: "save" });
+    const enabled = await call("research_set_reading", { workspaceId: robo.workspaceId, action: "enable" });
+    const checkpoint = { ...savedChild, sectionId: anchor.sectionId, position: 0.2, action: "save",
+      trackingId: enabled.structuredContent.reading.trackingId, eventId: "mcp-checkpoint", activeSeconds: 10 };
+    await call("research_set_reading", checkpoint);
+    await call("research_set_reading", checkpoint);
     const reopened = await call("research_open_workspace", { workspaceId: robo.workspaceId });
     assert.equal(reopened.structuredContent.reading.sourceId, savedChild.sourceId);
+    assert.equal(reopened.structuredContent.reading.activeSeconds, 10);
     assert.equal(reopened.structuredContent.entries.find((entry: { id: string }) => entry.id === saved.entryId).status, "untested");
     assert.equal(reopened.structuredContent.relationships[0].targetId, savedChild.sourceId);
   } finally {

@@ -21,6 +21,15 @@ export interface Section {
   anchor?: string;
   text: string;
   html: string;
+  page?: { number: number; width: number; height: number };
+}
+
+export interface SourceFigure {
+  id: string;
+  sectionId: string;
+  url: string;
+  caption?: string;
+  alt?: string;
 }
 
 export interface SourceLink {
@@ -38,6 +47,8 @@ export interface Source extends SourceSummary {
   author?: string;
   sections: Section[];
   links: SourceLink[];
+  figures?: SourceFigure[];
+  assetIds?: string[];
   message?: string;
 }
 
@@ -63,6 +74,7 @@ export interface Entry {
 
 export interface Reading {
   enabled: boolean;
+  trackingId?: string;
   sourceId?: string;
   version?: string;
   sectionId?: string;
@@ -92,7 +104,7 @@ export interface WorkspaceState {
 }
 
 export interface Connection {
-  kind: string;
+  kind: "suggestion" | "hypothesis";
   title: string;
   why: string;
   evidence: Evidence[];
@@ -109,6 +121,8 @@ export interface Passage {
   section: string;
   passage: string;
   surroundingContext: string;
+  page?: number;
+  figure?: SourceFigure;
 }
 
 export interface PreviewData {

@@ -38,13 +38,18 @@ test("versioned evidence, ownership, indexing, retry and reading state survive r
     assert.throws(() => store.snapshot("other", workspaceId), error("NOT_FOUND"));
     const cancelled = preview("save_question", { text: "Cancelled" }, workspaceId);
     assert.ok(cancelled);
+    assert.deepEqual(store.cancel("other", cancelled), { cancelled: true });
+    assert.deepEqual(store.cancel(owner, cancelled), { cancelled: true });
+    assert.deepEqual(store.cancel(owner, cancelled), { cancelled: true });
+    await assert.rejects(store.commit(owner, cancelled), error("PREVIEW_EXPIRED"));
     assert.equal(store.snapshot(owner, workspaceId).entries.length, 0);
+    const stale = preview("save_question", { text: "Stale" }, workspaceId);
     const pending = preview("import_source", { url: mockUrl }, workspaceId);
     await assert.rejects(store.commit("other", pending), error("PREVIEW_EXPIRED"));
     const [result, replay] = await Promise.all([store.commit(owner, pending), store.commit(owner, pending)]);
     assert.deepEqual(result, replay);
     assert.equal(store.snapshot(owner, workspaceId).sources.length, 1);
-    await assert.rejects(store.commit(owner, cancelled), error("STALE_WORKSPACE"));
+    await assert.rejects(store.commit(owner, stale), error("STALE_WORKSPACE"));
     const sourceId = result.sourceId!;
     const follow = await commit("follow_link", { sourceId, version: revision, linkId: "link" }, workspaceId);
     assert.equal(store.snapshot(owner, workspaceId).relationships[0].targetId, follow.sourceId);
@@ -60,22 +65,35 @@ test("versioned evidence, ownership, indexing, retry and reading state survive r
     await commit("save_question", { ...payload, text: "How is the state checked?" }, workspaceId);
     await commit("save_finding", { text: "The fixture describes an independent check.", evidence: [selection] }, workspaceId);
     assert.equal(store.setReading(owner, { workspaceId, action: "save", ...payload, position: 0.4 }), null);
-    store.setReading(owner, { workspaceId, action: "enable" });
-    store.setReading(owner, { workspaceId, action: "save", ...payload, position: 0.4, activeSeconds: 16 });
+    const trackingId = store.setReading(owner, { workspaceId, action: "enable" })?.trackingId;
+    assert.ok(trackingId);
+    const event = { workspaceId, action: "save" as const, ...payload, position: 0.4, activeSeconds: 16, eventId: "event-1", trackingId };
+    assert.throws(() => store.setReading("other", event), error("NOT_FOUND"));
+    store.setReading(owner, event);
     store.db.close();
     store = new Store(path, retrieve);
-    assert.equal(store.snapshot(owner, workspaceId).reading?.position, 0.4);
+    assert.equal(store.setReading(owner, event)?.activeSeconds, 16);
+    const advanced = store.setReading(owner, { ...event, eventId: "event-2", position: 0.6 });
+    assert.equal(advanced?.activeSeconds, 32);
+    assert.deepEqual(store.setReading(owner, event), advanced);
     assert.equal(store.snapshot(owner, workspaceId).entries.length, 3);
     revision = "rev-2";
     const imported = await commit("import_source", { url: mockUrl }, workspaceId);
     assert.equal(imported.sourceId, sourceId);
     assert.equal(store.source(owner, workspaceId, sourceId).version, "rev-2");
     assert.equal(store.passage(owner, selection).version, "rev-1");
+    assert.equal(store.setReading(owner, { ...event, eventId: "old-revision" })?.version, "rev-1");
     await assert.rejects(commit("save_highlight", payload, workspaceId), error("STALE_VERSION"));
     store.setReading(owner, { workspaceId, action: "pause" });
     assert.equal(store.reading(owner, workspaceId)?.enabled, false);
+    assert.equal(store.setReading(owner, { ...event, eventId: "while-paused" })?.activeSeconds, 48);
+    store.setReading(owner, { workspaceId, action: "enable" });
+    assert.equal(store.setReading(owner, { ...event, eventId: "stale-after-pause" })?.activeSeconds, 48);
     store.setReading(owner, { workspaceId, action: "delete" });
     assert.equal(store.reading(owner, workspaceId), null);
+    assert.deepEqual(store.db.prepare("SELECT * FROM readingEvent").all(), []);
+    store.setReading(owner, { workspaceId, action: "enable" });
+    assert.equal(store.setReading(owner, { ...event, eventId: "stale-after-deletion" })?.position, undefined);
   } finally {
     store.db.close();
     await rm(temp, { force: true, recursive: true });
@@ -100,7 +118,27 @@ test("a failed retrieval can be retried with the same preview token", async () =
     const result = await store.commit(owner, preview.token);
     assert.ok(result.sourceId);
     assert.deepEqual(await store.commit(owner, preview.token), result);
+    assert.deepEqual(store.cancel(owner, preview.token), { cancelled: false });
     assert.equal(attempts, 2);
+  } finally {
+    store.db.close();
+  }
+});
+
+test("canceling an in-flight write prevents commit after retrieval", async () => {
+  let finishRetrieval!: (source: RetrievedSource) => void;
+  const retrieval = new Promise<RetrievedSource>((resolve) => { finishRetrieval = resolve; });
+  const store = new Store(":memory:", () => retrieval);
+  try {
+    const create = store.preview(owner, { operation: "create_workspace", payload: { title: "Cancel" } });
+    const { workspaceId } = await store.commit(owner, create.token);
+    const preview = store.preview(owner, { workspaceId, operation: "import_source", payload: { url: mockUrl } });
+    const pending = store.commit(owner, preview.token);
+    assert.deepEqual(store.cancel("other", preview.token), { cancelled: true });
+    assert.deepEqual(store.cancel(owner, preview.token), { cancelled: true });
+    finishRetrieval(fixture(mockUrl, "rev-1"));
+    await assert.rejects(pending, error("PREVIEW_EXPIRED"));
+    assert.deepEqual(store.snapshot(owner, workspaceId).sources, []);
   } finally {
     store.db.close();
   }

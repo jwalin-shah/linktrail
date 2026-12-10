@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { askChat, call, connect, getSource, openOriginal, updateSelection } from "./bridge.js";
-import type { Connection, Entry, Evidence, Passage, PreviewData, Reading, Section, Source, SourceLink, WorkspaceState } from "./types.js";
+import { ReaderFigure } from "./figure-reader.js";
+import { PaperReader, pdfSelection } from "./paper-reader.js";
+import type { Connection, Entry, Evidence, Passage, PreviewData, Reading, Section, Source, SourceFigure, SourceLink, WorkspaceState } from "./types.js";
 import "./style.css";
 
 type View = "Read" | "Connections" | "Learn" | "Practice" | "Updates";
@@ -10,6 +12,7 @@ type Cursor = { workspaceId: string; sourceId: string; version?: string; section
 type Preview = PreviewData & { after: (result: CommitResult) => Promise<void> };
 type CommitResult = { workspaceId: string; sourceId?: string; version?: string; entryId?: string };
 type WritePayload = Record<string, unknown>;
+type ReadingEvent = Cursor & { action: "save"; eventId: string; trackingId: string; activeSeconds: number };
 
 const initial: WorkspaceState = { workspace: null, workspaces: [], sources: [], relationships: [], entries: [], reading: null };
 const views: View[] = ["Read", "Connections", "Learn", "Practice", "Updates"];
@@ -40,7 +43,7 @@ function selectionFrom(source: Source, reader: HTMLElement): Passage | null {
   if (!start || start !== end || !reader.contains(start)) return null;
   const section = source.sections.find((item) => item.id === start.dataset.sourceSection);
   if (!section) return null;
-  const passage = selected.toString().trim();
+  const passage = section.page ? pdfSelection(range, selected, start) : selected.toString().trim();
   if (!passage || passage.length > 2_000) return null;
   const sectionText = normalize(section.text);
   const normalizedPassage = normalize(passage);
@@ -57,6 +60,7 @@ function selectionFrom(source: Source, reader: HTMLElement): Passage | null {
     section: section.heading,
     passage,
     surroundingContext,
+    ...(section.page ? { page: section.page.number } : {}),
   };
 }
 
@@ -77,6 +81,7 @@ function LinkTrail() {
   const selectionRef = useRef<Passage | null>(null);
   const [sectionId, setSectionId] = useState<string>();
   const [connections, setConnections] = useState<Connection[] | null>(null);
+  const [connectionPassage, setConnectionPassage] = useState<Passage | null>(null);
   const [preview, setPreview] = useState<Preview>();
   const [history, setHistory] = useState<{ locations: Cursor[]; index: number }>({ locations: [], index: -1 });
   const [objective, setObjective] = useState("");
@@ -85,13 +90,72 @@ function LinkTrail() {
   const [prompt, setPrompt] = useState("");
   const [answer, setAnswer] = useState("");
   const reader = useRef<HTMLElement>(null);
+  const scrollRestoreCleanup = useRef<(() => void) | null>(null);
   const navigation = useRef(0);
   const contextActive = useRef(false);
-  const readTimer = useRef<{ clock: number; sourceId: string; seconds: number } | null>(null);
+  const readTimer = useRef<{ clock: number; identity: string; seconds: number } | null>(null);
+  const progressQueue = useRef<Promise<void>>(Promise.resolve());
+  const pendingProgress = useRef<ReadingEvent | null>(null);
+  const savedProgress = useRef<ReadingEvent | null>(null);
+  const progressContext = useRef<{ source: Source | null; view: View; trackingId?: string }>({ source: null, view: "Read" });
   const readingSection = useRef<string | undefined>(undefined);
   const lastActivity = useRef(0);
   const existingWorkspace = state.workspace?.id;
   readingSection.current = sectionId;
+  progressContext.current = { source, view,
+    trackingId: source?.workspaceId === existingWorkspace && state.reading?.enabled ? state.reading.trackingId : undefined };
+
+  const readerCursor = useCallback((): Cursor | undefined => {
+    const { source, view } = progressContext.current;
+    const container = reader.current;
+    if (!source || view !== "Read" || !container) return;
+    const position = container.scrollTop / Math.max(1, container.scrollHeight - container.clientHeight);
+    return { workspaceId: source.workspaceId, sourceId: source.id, version: source.version,
+      sectionId: readingSection.current, position: Math.min(1, Math.max(0, position)) };
+  }, []);
+
+  const cancelScrollRestore = useCallback(() => {
+    scrollRestoreCleanup.current?.();
+  }, []);
+
+  useEffect(() => () => cancelScrollRestore(), [cancelScrollRestore]);
+
+  const checkpoint = useCallback(async () => {
+    const cursor = readerCursor();
+    const timer = readTimer.current;
+    const { trackingId } = progressContext.current;
+    let event: ReadingEvent | undefined;
+    if (cursor && trackingId) {
+      const activeSeconds = Math.min(60, Math.floor(timer?.seconds ?? 0));
+      if (timer) timer.seconds -= activeSeconds;
+      // Some app hosts do not provide randomUUID in their iframe.
+      const eventId = globalThis.crypto.randomUUID?.()
+        ?? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      event = { ...cursor, action: "save", eventId, trackingId, activeSeconds };
+    }
+
+    const operation = progressQueue.current.catch(() => undefined).then(async () => {
+      async function send(change: ReadingEvent) {
+        pendingProgress.current = change;
+        await call("research_set_reading", change);
+        savedProgress.current = change;
+        pendingProgress.current = null;
+      }
+      const retry = pendingProgress.current;
+      if (retry) await send(retry);
+      if (!event) return;
+      const last = savedProgress.current;
+      if (event.activeSeconds === 0 && last?.trackingId === event.trackingId && last.sourceId === event.sourceId
+          && last.version === event.version && last.sectionId === event.sectionId && last.position === event.position) return;
+      await send(event);
+    });
+    progressQueue.current = operation;
+    try { await operation; }
+    catch (cause) {
+      if (event && pendingProgress.current?.eventId !== event.eventId && timer) timer.seconds += event.activeSeconds;
+      setError(messageText(cause));
+    }
+  }, [readerCursor]);
 
   const clearSelection = useCallback((fromHost = false) => {
     if (!selectionRef.current && !contextActive.current) return;
@@ -103,18 +167,63 @@ function LinkTrail() {
     contextActive.current = false;
   }, []);
 
-  const showSection = useCallback((id?: string, position?: number) => {
+  const showSection = useCallback((id?: string, position?: number, expectedSource?: Source) => {
+    cancelScrollRestore();
+    const identity = expectedSource && `${expectedSource.workspaceId}:${expectedSource.id}:${expectedSource.version}`;
+    const sourceMatches = () => {
+      if (!identity) return true;
+      const active = progressContext.current.source;
+      return Boolean(active && `${active.workspaceId}:${active.id}:${active.version}` === identity);
+    };
     requestAnimationFrame(() => {
       const container = reader.current;
-      if (!container) return;
-      if (position !== undefined && position > 0) {
-        container.scrollTo({ top: (container.scrollHeight - container.clientHeight) * Math.min(1, position) });
+      if (!container || !sourceMatches()) return;
+      if (position !== undefined) {
+        let active = true;
+        let observer: ResizeObserver | undefined;
+        let timeout = 0;
+        const previousAnchor = container.style.overflowAnchor;
+        const finish = () => {
+          if (!active) return;
+          active = false;
+          observer?.disconnect();
+          window.clearTimeout(timeout);
+          container.removeEventListener("wheel", cancel);
+          container.removeEventListener("touchstart", cancel);
+          container.removeEventListener("pointerdown", cancel);
+          container.removeEventListener("keydown", cancel);
+          container.style.overflowAnchor = previousAnchor;
+          if (scrollRestoreCleanup.current === finish) scrollRestoreCleanup.current = null;
+        };
+        const cancel = () => finish();
+        const apply = () => {
+          if (!active || reader.current !== container || !sourceMatches()) {
+            finish();
+            return;
+          }
+          const range = Math.max(0, container.scrollHeight - container.clientHeight);
+          container.scrollTop = range * Math.min(1, Math.max(0, position));
+        };
+
+        scrollRestoreCleanup.current = finish;
+        container.style.overflowAnchor = "none";
+        container.addEventListener("wheel", cancel, { passive: true });
+        container.addEventListener("touchstart", cancel, { passive: true });
+        container.addEventListener("pointerdown", cancel);
+        container.addEventListener("keydown", cancel);
+        const content = container.querySelector<HTMLElement>(".source-text, .paper-reader");
+        if (content && typeof ResizeObserver !== "undefined") {
+          observer = new ResizeObserver(apply);
+          observer.observe(content);
+        }
+        timeout = window.setTimeout(finish, 5_000);
+        apply();
         return;
       }
       if (id) document.getElementById(`reader-${id}`)?.scrollIntoView({ block: "start" });
       else container.scrollTop = 0;
     });
-  }, []);
+  }, [cancelScrollRestore]);
 
   const refresh = useCallback(async (workspaceId: string) => {
     const result = await call<WorkspaceState>("research_get_workspace", { workspaceId });
@@ -123,33 +232,40 @@ function LinkTrail() {
   }, []);
 
   const openSource = useCallback(async (cursor: Cursor, mode: "push" | "reset" | number = "push") => {
+    cancelScrollRestore();
+    const outgoing = mode === "reset" ? undefined : readerCursor();
     const request = ++navigation.current;
     clearSelection();
     setBusy("Opening source…");
     setError("");
     setConnections(null);
+    setConnectionPassage(null);
     try {
+      if (mode !== "reset") await checkpoint();
+      if (request !== navigation.current) return;
       const loaded = await getSource(cursor.workspaceId, cursor.sourceId, cursor.version);
       if (request !== navigation.current) return;
       setSource(loaded);
       setView("Read");
       setSectionId(cursor.sectionId ?? loaded.sections[0]?.id);
       setHistory((trail) => {
-        if (typeof mode === "number") return { ...trail, index: mode };
         const final = { ...cursor, version: loaded.version };
         if (mode === "reset") return { locations: [final], index: 0 };
-        const current = trail.locations[trail.index];
+        const locations = [...trail.locations];
+        if (outgoing && locations[trail.index]?.sourceId === outgoing.sourceId) locations[trail.index] = outgoing;
+        if (typeof mode === "number") return { locations, index: mode };
+        const current = locations[trail.index];
         if (current?.sourceId === final.sourceId && current.version === final.version) return trail;
-        const locations = [...trail.locations.slice(0, trail.index + 1), final];
-        return { locations, index: locations.length - 1 };
+        const branch = [...locations.slice(0, trail.index + 1), final];
+        return { locations: branch, index: branch.length - 1 };
       });
-      showSection(cursor.sectionId, cursor.position);
+      showSection(cursor.sectionId, cursor.position, loaded);
     } catch (cause) {
       if (request === navigation.current) setError(messageText(cause));
     } finally {
       if (request === navigation.current) setBusy("");
     }
-  }, [clearSelection, showSection]);
+  }, [cancelScrollRestore, checkpoint, clearSelection, readerCursor, showSection]);
 
   const acceptWorkspace = useCallback((workspace: WorkspaceState, chosenSourceId?: string) => {
     navigation.current++;
@@ -160,6 +276,8 @@ function LinkTrail() {
     setView("Read");
     setSectionId(undefined);
     setConnections(null);
+    setConnectionPassage(null);
+    setObjective("");
     setHistory({ locations: [], index: -1 });
     const id = workspace.workspace?.id;
     if (!id) return;
@@ -175,10 +293,13 @@ function LinkTrail() {
   }, [clearSelection, openSource]);
 
   const switchWorkspace = useCallback(async (workspaceId: string, sourceId?: string) => {
+    cancelScrollRestore();
     const request = ++navigation.current;
     setBusy("Opening workspace…");
     setError("");
     try {
+      await checkpoint();
+      if (request !== navigation.current) return;
       const result = await call<WorkspaceState>("research_get_workspace", { workspaceId });
       if (request === navigation.current) acceptWorkspace(result.data, sourceId);
     } catch (cause) {
@@ -187,7 +308,7 @@ function LinkTrail() {
         setBusy("");
       }
     }
-  }, [acceptWorkspace]);
+  }, [acceptWorkspace, cancelScrollRestore, checkpoint]);
 
   useEffect(() => {
     function onDeepLink(path: string) {
@@ -205,14 +326,19 @@ function LinkTrail() {
         },
       });
     }
-    void connect(acceptWorkspace, () => clearSelection(true), onPreview, onDeepLink, setError).then(
+    const onWorkspace = (workspace: WorkspaceState) => {
+      const id = workspace.workspace?.id;
+      if (id && progressContext.current.source) void switchWorkspace(id, workspace.openSourceId);
+      else acceptWorkspace(workspace);
+    };
+    void connect(onWorkspace, () => clearSelection(true), onPreview, onDeepLink, setError, checkpoint).then(
       () => setConnectionStatus("ready"),
       (cause: unknown) => {
         setConnectionStatus("failed");
         setError(messageText(cause));
       },
     );
-  }, [acceptWorkspace, clearSelection, switchWorkspace]);
+  }, [acceptWorkspace, checkpoint, clearSelection, switchWorkspace]);
 
   useEffect(() => {
     if (!source || view !== "Read") return;
@@ -223,9 +349,9 @@ function LinkTrail() {
         if (!source || !reader.current) return;
         const next = selectionFrom(source, reader.current);
         const previous = selectionRef.current;
-        if (next?.passage === previous?.passage && next?.sectionId === previous?.sectionId) return;
+        if (!previous?.figure && next?.passage === previous?.passage && next?.sectionId === previous?.sectionId) return;
         if (!next) {
-          if (previous) clearSelection();
+          if (previous && (!previous.figure || !window.getSelection()?.isCollapsed)) clearSelection();
           return;
         }
         selectionRef.current = next;
@@ -241,34 +367,30 @@ function LinkTrail() {
     };
   }, [clearSelection, source, view]);
 
-  const saveProgress = useCallback(async (section?: string) => {
-    const container = reader.current;
-    const timer = readTimer.current;
-    if (!state.reading?.enabled || !source || !timer || !container || timer.sourceId !== source.id) return;
-    const position = container.scrollTop / Math.max(1, container.scrollHeight - container.clientHeight);
-    const activeSeconds = Math.min(60, Math.floor(timer.seconds));
-    timer.seconds -= activeSeconds;
-    try {
-      await call("research_set_reading", {
-        workspaceId: source.workspaceId,
-        action: "save",
-        sourceId: source.id,
-        version: source.version,
-        sectionId: section,
-        position: Math.min(1, Math.max(0, position)),
-        activeSeconds,
-      });
-    } catch (cause) {
-      setError(messageText(cause));
-    }
-  }, [source, state.reading?.enabled]);
+  function selectFigure(figure: SourceFigure) {
+    if (!source) return;
+    const section = source.sections.find(({ id }) => id === figure.sectionId);
+    const caption = figure.caption || figure.alt;
+    if (!section || !caption) return;
+    window.getSelection()?.removeAllRanges();
+    const next = {
+      workspaceId: source.workspaceId, sourceId: source.id, version: source.version,
+      originalUrl: source.originalUrl, canonicalUrl: source.canonicalUrl, sectionId: section.id,
+      section: section.heading, passage: caption, surroundingContext: "", figure,
+    };
+    selectionRef.current = next;
+    setSelection(next);
+    contextActive.current = true;
+    void updateSelection(next).catch((cause: unknown) => setError(messageText(cause)));
+  }
 
   useEffect(() => {
-    if (!state.reading?.enabled || !source || view !== "Read") return;
-    if (readTimer.current?.sourceId !== source.id) {
-      readTimer.current = { clock: performance.now(), sourceId: source.id, seconds: 0 };
+    if (!state.reading?.enabled || !state.reading.trackingId || !source || view !== "Read") return;
+    const identity = JSON.stringify([state.reading.trackingId, source.workspaceId, source.id, source.version]);
+    if (readTimer.current?.identity !== identity) {
+      readTimer.current = { clock: performance.now(), identity, seconds: 0 };
     }
-    lastActivity.current = performance.now();
+    readTimer.current.clock = lastActivity.current = performance.now();
     const timer = window.setInterval(() => {
       const reading = readTimer.current;
       if (!reading) return;
@@ -278,20 +400,26 @@ function LinkTrail() {
       }
       reading.clock = now;
     }, 1_000);
-    const checkpoint = window.setInterval(() => {
-      if (!document.hidden) void saveProgress(readingSection.current);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) void checkpoint();
     }, 12_000);
     return () => {
       window.clearInterval(timer);
-      window.clearInterval(checkpoint);
+      window.clearInterval(interval);
     };
-  }, [source, state.reading?.enabled, view, saveProgress]);
+  }, [source, state.reading?.enabled, state.reading?.trackingId, view, checkpoint]);
 
   async function setTracking(action: "enable" | "pause" | "delete") {
     if (!existingWorkspace) return;
     await perform("Updating reading preferences…", async () => {
+      if (action === "pause") await checkpoint();
       const result = await call<{ reading: Reading | null }>("research_set_reading", { workspaceId: existingWorkspace, action });
-      if (action !== "enable") readTimer.current = null;
+      if (action !== "enable") {
+        const clearProgress = (event: ReadingEvent | null) => event?.workspaceId === existingWorkspace ? null : event;
+        readTimer.current = null;
+        pendingProgress.current = clearProgress(pendingProgress.current);
+        savedProgress.current = clearProgress(savedProgress.current);
+      }
       setState((previous) => ({ ...previous, reading: result.data.reading }));
       setNotice(action === "delete" ? "Reading progress deleted." : action === "pause" ? "Reading progress paused." : "Reading progress enabled.");
     });
@@ -304,7 +432,10 @@ function LinkTrail() {
     const edge = viewport.getBoundingClientRect().top + 88;
     const shown = [...viewport.querySelectorAll<HTMLElement>("[data-source-section]")]
       .find((section) => section.getBoundingClientRect().bottom > edge);
-    if (shown?.dataset.sourceSection) setSectionId(shown.dataset.sourceSection);
+    if (shown?.dataset.sourceSection) {
+      readingSection.current = shown.dataset.sourceSection;
+      setSectionId(shown.dataset.sourceSection);
+    }
   }
 
   async function perform(label: string, action: () => Promise<void>) {
@@ -358,13 +489,20 @@ function LinkTrail() {
 
   async function commit(change: Preview) {
     const result = await call<CommitResult>("research_commit_write", { token: change.token });
-    setPreview(undefined);
+    setPreview((current) => current?.token === change.token ? undefined : current);
     await change.after(result.data);
+  }
+
+  function cancelPreview(change: Preview) {
+    void perform("Canceling change…", async () => {
+      const result = await call<{ cancelled: boolean }>("research_cancel_write", { token: change.token });
+      if (!result.data.cancelled) throw new Error("This change was already saved.");
+      setPreview((current) => current?.token === change.token ? undefined : current);
+    });
   }
 
   function follow(link: SourceLink) {
     if (!source || busy) return;
-    void saveProgress(sectionId);
     const known = state.relationships.find((edge) => edge.sourceId === source.id && edge.version === source.version && edge.linkId === link.id);
     if (known) {
       void openSource({ workspaceId: source.workspaceId, sourceId: known.targetId });
@@ -394,24 +532,42 @@ function LinkTrail() {
   }
 
   async function showOriginal(href: string) {
-    try { await openOriginal(href); }
+    try {
+      await checkpoint();
+      await openOriginal(href);
+    }
     catch (cause) { setError(messageText(cause)); }
   }
 
-  function chooseView(next: View) {
-    if (next !== "Read") void saveProgress(sectionId);
+  async function chooseView(next: View) {
+    cancelScrollRestore();
+    const selected = selectionRef.current;
+    const request = navigation.current;
+    if (next !== "Read") await checkpoint();
+    if (request !== navigation.current) return;
     setView(next);
     if (next !== "Read") clearSelection();
-    if (next === "Connections" && source && !connections) {
-      void perform("Finding related evidence…", async () => {
-        const result = await call<{ connections: Connection[] }>("research_connections", {
-          workspaceId: source.workspaceId,
-          sourceId: source.id,
-          version: source.version,
-        });
-        setConnections(result.data.connections);
-      });
+    if (next === "Connections" && source) {
+      setConnectionPassage(selected);
+      await findConnections(selected);
     }
+  }
+
+  async function findConnections(selected: Passage | null) {
+    if (!source) return;
+    const request = navigation.current;
+    const question = objective.trim();
+    setConnections(null);
+    await perform("Finding related evidence…", async () => {
+      const result = await call<{ connections: Connection[] }>("research_connections", {
+        workspaceId: source.workspaceId,
+        sourceId: source.id,
+        version: source.version,
+        ...(question && { question }),
+        ...(selected && { selectedPassage: { sectionId: selected.sectionId, passage: selected.passage } }),
+      });
+      if (request === navigation.current) setConnections(result.data.connections);
+    });
   }
 
   function startPractice(question: string) {
@@ -433,11 +589,11 @@ function LinkTrail() {
   }
 
   function visitEvidence(evidence: Evidence) {
-    void saveProgress(sectionId);
     if (evidence.workspaceId === existingWorkspace) {
       void openSource(evidence);
     } else {
       void perform("Opening supporting source…", async () => {
+        await checkpoint();
         const workspace = await call<WorkspaceState>("research_get_workspace", { workspaceId: evidence.workspaceId });
         setState(workspace.data);
         await openSource(evidence, "reset");
@@ -447,7 +603,6 @@ function LinkTrail() {
 
   function moveHistory(index: number) {
     if (index < 0 || index >= history.locations.length) return;
-    void saveProgress(sectionId);
     const next = history.locations[index];
     void openSource(next, index);
   }
@@ -488,19 +643,13 @@ function LinkTrail() {
     <aside className="workspace-panel" aria-label="Workspaces" inert={!sidebar}>
       <div className="panel-header"><h2>Workspaces</h2><button type="button" className="icon-button" aria-label="New workspace" onClick={() => setCreateForm(true)} disabled={globalDisabled}>+</button></div>
       <nav className="workspace-list">
-        {state.workspaces.map((workspace) => <button key={workspace.id} className={workspace.id === existingWorkspace ? "current" : ""} aria-current={workspace.id === existingWorkspace ? "page" : undefined} type="button" onClick={() => {
-          void saveProgress(sectionId);
-          void switchWorkspace(workspace.id);
-        }} disabled={globalDisabled}><span aria-hidden="true">◌</span>{workspace.title}</button>)}
+        {state.workspaces.map((workspace) => <button key={workspace.id} className={workspace.id === existingWorkspace ? "current" : ""} aria-current={workspace.id === existingWorkspace ? "page" : undefined} type="button" onClick={() => void switchWorkspace(workspace.id)} disabled={globalDisabled}><span aria-hidden="true">◌</span>{workspace.title}</button>)}
       </nav>
       {state.workspace && <nav className="source-list" aria-label="Workspace sources">
         <div className="panel-header"><h2>Sources</h2><span>{state.sources.length}</span></div>
         {state.sources.map((item) => {
           const branched = state.relationships.some((edge) => edge.targetId === item.id);
-          return <button type="button" key={item.id} aria-current={item.id === source?.id ? "page" : undefined} className={item.id === source?.id ? "current" : ""} onClick={() => {
-            void saveProgress(sectionId);
-            void openSource({ workspaceId: item.workspaceId, sourceId: item.id });
-          }} disabled={globalDisabled}><span aria-hidden="true">{branched ? "↳" : "▤"}</span><span>{item.title}</span></button>;
+          return <button type="button" key={item.id} aria-current={item.id === source?.id ? "page" : undefined} className={item.id === source?.id ? "current" : ""} onClick={() => void openSource({ workspaceId: item.workspaceId, sourceId: item.id })} disabled={globalDisabled}><span aria-hidden="true">{branched ? "↳" : "▤"}</span><span>{item.title}</span></button>;
         })}
       </nav>}
       {state.workspace && <details className="tracking">
@@ -542,9 +691,11 @@ function LinkTrail() {
               {source.message && <p className="retrieval-message">{source.message}</p>}
               {source.sections.length === 0 && !source.message && <p className="retrieval-message">Open the original source to continue reading.</p>}
             </div>
-            <div className="source-text" onClick={routeArticleClick}>
-              {source.sections.map((section) => <SourceSection key={section.id} section={section} />)}
-            </div>
+            {source.assetIds?.includes("paper") ? <PaperReader key={`${source.id}-${source.version}`} source={source} />
+              : <div className="source-text" onClick={routeArticleClick}>
+                {source.sections.map((section) => <SourceSection key={`${source.id}-${source.version}-${section.id}`}
+                  source={source} section={section} selectFigure={selectFigure} />)}
+              </div>}
           </> : <div className="empty-state">
             <h1>{state.workspace?.title ?? "Follow ideas, not tabs."}</h1>
             {state.workspace?.objective && <p>{state.workspace.objective}</p>}
@@ -556,8 +707,8 @@ function LinkTrail() {
           </div>}
         </article>
         {source && <aside className="research-shelf" aria-label="Source navigation">
-          {source.sections.length > 0 && <div className="shelf-heading"><h2>On this page</h2>
-            <nav className="page-toc" aria-label="Sections">{source.sections.map((section) => <button key={section.id} type="button" className={section.id === sectionId ? "active-section" : ""} onClick={() => showSection(section.id)}>{section.heading || "Overview"}</button>)}</nav>
+          {source.sections.length > 0 && <div className="shelf-heading"><h2>{source.sections[0]?.page ? "PDF pages" : "On this page"}</h2>
+            <nav className="page-toc" aria-label={source.sections[0]?.page ? "PDF pages" : "Sections"}>{source.sections.map((section) => <button key={section.id} type="button" className={section.id === sectionId ? "active-section" : ""} onClick={() => showSection(section.id)}>{section.heading || "Overview"}</button>)}</nav>
           </div>}
           {source.links.length > 0 && <div className="shelf-heading"><h2>Linked sources</h2>
             <div className="linked-sources">{[...source.links].sort((a, b) => Number(b.sectionId === sectionId) - Number(a.sectionId === sectionId)).map((link) => <button title={link.context} type="button" key={link.id} disabled={globalDisabled} onClick={() => follow(link)}>
@@ -570,25 +721,37 @@ function LinkTrail() {
       {view === "Connections" && <div className="view-panel">
         <h1>Research connections</h1>
         {!source && <p>Open a source to look for evidence in your workspaces.</p>}
-        {source && connections?.length === 0 && <p>No source-backed connections found for this source.</p>}
+        {source && <form className="card" onSubmit={(event) => {
+          event.preventDefault();
+          void findConnections(connectionPassage);
+        }}>
+          <label htmlFor="connection-question">Active research question</label>
+          <input id="connection-question" value={objective} maxLength={3_000} onChange={(event) => setObjective(event.target.value)} />
+          {connectionPassage && <blockquote>{connectionPassage.passage}</blockquote>}
+          <button className="button-secondary" type="submit" disabled={globalDisabled}>Search earlier workspaces</button>
+        </form>}
+        {source && connections?.length === 0 && <p>No matching passages found in your earlier workspaces.</p>}
         {connections?.map((connection) => <section className="card" key={connection.title}>
-          <p className="kind">Research hypothesis</p><h2>{connection.title}</h2><p>{connection.why}</p>
+          <p className="kind">{connection.kind === "hypothesis" ? "Untested hypothesis" : "Suggested comparison"}</p>
+          <h2>{connection.title}</h2><p>{connection.why}</p>
+          {connection.kind === "hypothesis" && <p>{connection.question}</p>}
+          <h3>Source evidence</h3>
           <div className="evidence-list">{connection.evidence.map((item) => <div className="evidence" key={`${item.sourceId}-${item.sectionId}`}>
             <button className="text-link" type="button" onClick={() => visitEvidence(item)}>{item.title ?? item.sourceId} <span aria-hidden="true">↗</span></button>
             {item.workspaceTitle && <small>{item.workspaceTitle}</small>}
             <blockquote>{item.passage}</blockquote>
           </div>)}</div>
-          <div className="button-row">
+          {connection.kind === "hypothesis" && <div className="button-row">
             <button className="button-primary" type="button" onClick={() => startPractice(connection.question)}>Practice the interview question</button>
             <button className="button-secondary" type="button" onClick={() => { setFinding(connection); setNote(connection.why); }}>Save a hypothesis</button>
-          </div>
+          </div>}
         </section>)}
       </div>}
 
       {view === "Learn" && <div className="view-panel">
         <h1>Learn</h1>
         <label htmlFor="learn-objective">What would you like to understand?</label>
-        <textarea id="learn-objective" rows={3} value={objective} onChange={(event) => setObjective(event.target.value)} />
+        <textarea id="learn-objective" rows={3} value={objective} maxLength={3_000} onChange={(event) => setObjective(event.target.value)} />
         <div className="button-row">{learningModes.map(([label, instruction]) => <button type="button" className="button-secondary" disabled={globalDisabled || (!objective.trim() && !source)} key={label} onClick={() => void ask(sourcePrompt(instruction))}>{label}</button>)}
           <button type="button" className="button-secondary" disabled={globalDisabled || !objective.trim()} onClick={() => void prepareWrite("save_question", {
             text: objective.trim(),
@@ -623,12 +786,15 @@ function LinkTrail() {
       </footer>}
     </main>
 
-    {selection && view === "Read" && <section className="selection-panel" aria-label="Selected passage actions" onPointerDown={(event) => {
+    {selection && view === "Read" && <section className="selection-panel" aria-label={selection.figure ? "Selected figure actions" : "Selected passage actions"} onPointerDown={(event) => {
       if (event.target instanceof HTMLButtonElement) event.preventDefault();
     }}>
-      <div className="selection-info"><div><strong>Selected passage</strong><p>{normalize(selection.passage)}</p></div><button type="button" className="icon-button" aria-label="Clear selection" onClick={() => clearSelection()}>×</button></div>
+      <div className="selection-info"><div><strong>{selection.figure ? "Selected figure" : "Selected passage"}{selection.page ? ` · Page ${selection.page}` : ""}</strong><p>{normalize(selection.passage)}</p></div><button type="button" className="icon-button" aria-label="Clear selection" onClick={() => clearSelection()}>×</button></div>
       <div className="button-row">
-        <button className="button-primary" type="button" disabled={globalDisabled} onClick={() => void ask("Explain this passage briefly and identify any prerequisite concept.", selection)}>Explain this</button>
+        <button className="button-primary" type="button" disabled={globalDisabled} onClick={() => void ask(selection.figure
+          ? "Explain what the source caption or alternative text says about this figure. Identify anything that requires inspecting the original figure."
+          : "Explain this passage briefly and identify any prerequisite concept.", selection)}>Explain this</button>
+        {!selection.figure && <>
         <button className="button-secondary" type="button" disabled={globalDisabled} onClick={() => void ask("Go deeper on this passage, one step at a time. Start with the first step and pause.", selection)}>Go deeper</button>
         <button className="button-secondary" type="button" disabled={globalDisabled} onClick={() => void ask("Find related research for this passage. Cite the sources and label inferences.", selection)}>Related research</button>
         <button className="button-secondary" type="button" disabled={globalDisabled} onClick={() => chooseView("Connections")}>Connect</button>
@@ -639,6 +805,7 @@ function LinkTrail() {
           passage: selection.passage,
         })}>Save highlight</button>
         <button className="button-secondary" type="button" disabled={globalDisabled} onClick={() => void ask("Ask me one interview question about this passage. Wait for my independent answer before revealing the explanation.", selection)}>Interview question</button>
+        </>}
       </div>
     </section>}
 
@@ -660,12 +827,12 @@ function LinkTrail() {
       })}>Review hypothesis</button>
     </Modal>}
 
-    {preview && <Modal title="Review change" onClose={() => { if (!busy) setPreview(undefined); }}>
+    {preview && <Modal title="Review change" onClose={() => { if (!busy) cancelPreview(preview); }}>
       <p>{preview.summary}</p>
       <ChangeDetails changes={preview.changes} />
       {error && <p role="alert" className="error-text">{error}</p>}
       <div className="button-row"><button type="button" className="button-primary" disabled={globalDisabled} onClick={() => void perform("Saving change…", () => commit(preview))}>Confirm</button>
-        <button type="button" className="button-secondary" disabled={globalDisabled} onClick={() => setPreview(undefined)}>Cancel</button></div>
+        <button type="button" className="button-secondary" disabled={globalDisabled} onClick={() => cancelPreview(preview)}>Cancel</button></div>
     </Modal>}
   </div>;
 }
@@ -683,10 +850,27 @@ function ChangeDetails({ changes }: { changes?: Record<string, unknown> }) {
     {Array.isArray(changes.evidence) && <p>{changes.evidence.length} supporting passages attached.</p>}</>;
 }
 
-function SourceSection({ section }: { section: Section }) {
+function SourceSection({ section, source, selectFigure }: {
+  section: Section;
+  source: Source;
+  selectFigure: (figure: SourceFigure) => void;
+}) {
+  const content = useRef<HTMLDivElement>(null);
+  const [slots, setSlots] = useState<{ figure: SourceFigure; imageSlot?: HTMLElement; controlSlot: HTMLElement }[]>([]);
+  useEffect(() => {
+    const root = content.current;
+    if (!root) return;
+    const byId = new Map(source.figures?.filter(({ sectionId }) => sectionId === section.id).map((figure) => [figure.id, figure]));
+    const images = new Map([...root.querySelectorAll<HTMLElement>("[data-figure-id]")].map((slot) => [slot.dataset.figureId, slot]));
+    setSlots([...root.querySelectorAll<HTMLElement>("[data-figure-controls]")].flatMap((controlSlot) => {
+      const figure = byId.get(controlSlot.dataset.figureControls ?? "");
+      return figure ? [{ figure, controlSlot, imageSlot: images.get(figure.id) }] : [];
+    }));
+  }, [section, source]);
   return <section className="article-section" id={`reader-${section.id}`} data-source-section={section.id}>
     {section.heading && <h2>{section.heading}</h2>}
-    <div dangerouslySetInnerHTML={{ __html: section.html }} />
+    <div ref={content} dangerouslySetInnerHTML={{ __html: section.html }} />
+    {slots.map((slot) => <ReaderFigure key={slot.figure.id} {...slot} source={source} select={selectFigure} />)}
   </section>;
 }
 

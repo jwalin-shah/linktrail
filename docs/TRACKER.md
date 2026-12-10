@@ -8,7 +8,7 @@ Updated December 10, 2026. Submission deadline **4 p.m. Pacific**.
 - [x] Real Robocurve job import and original link provenance. Followed its RoboHarm link and independently verified XDOF Ember-0 evidence.
 - [x] Workspace creation and ownership, source and passage versions, history, search, approval previews, idempotent saves, and fresh persistence readback.
 - [x] Browser host harness exercised selection context, explicit editable message, context removal, mobile fallback, confirmed saves, independent practice and opt-in reading progress.
-- [x] MCP Inspector listed 13 tools and called workspace discovery. It reported zero schema errors and 15 warnings about permissive fields. The live MCP test recreated the Robocurve-to-XDOF evidence workflow and saved an untested hypothesis.
+- [x] MCP Inspector listed the tools and called workspace discovery. It now reports zero schema errors and one warning in the OpenAI extensions-generated `search_mentions` metadata schema; LinkTrail's seven owned permissive output schemas were replaced with explicit contracts. The live MCP test recreated the Robocurve-to-XDOF evidence workflow and saved an untested hypothesis.
 - [x] Recorded a 57-second local preview with live MCP calls and independent save readback. Reproduce it with `python3 web/record_local_demo.py /tmp/linktrail-preview.webm`.
 - [x] API credits handoff. The grant is already available and the user has their API key configured.
 - [x] Plugin metadata template, archive allowlist and CRC verification, submission copy, and verified planning/build thread IDs.
@@ -16,7 +16,7 @@ Updated December 10, 2026. Submission deadline **4 p.m. Pacific**.
 ## Verified checks
 
 - `npm run typecheck` and `npm run build` passed.
-- `LINKTRAIL_LIVE_SOURCES=1 npm test` passed all 10 tests, including OAuth claim checks with signed fixture tokens.
+- `LINKTRAIL_LIVE_SOURCES=1 npm test` passed all 15 tests, including OAuth claim checks, PDF indexing, generic cross-topic connections, cancellation and reading continuity.
 - `python3 web/browser_check.py` passed the six browser-harness scenarios.
 - `npm audit --omit=dev` reported zero advisories at handoff.
 
@@ -25,6 +25,11 @@ Updated December 10, 2026. Submission deadline **4 p.m. Pacific**.
 - [x] Rebuilt from `9babda0` and reran all 10 tests, all six browser-harness scenarios, the package template check and the production dependency audit.
 - [x] Followed the Robocurve posting’s `plot` link to the arXiv abstract, then the publisher’s **HTML (experimental)** link to the versioned full text. Jumped to Introduction, highlighted text, and verified its exact passage, URL, section and version reached the emulated host. The question requested an editable draft. The PDF path offered the original arXiv URL.
 - [x] Kept all passage action buttons within the selection panel. The regression reproduced at 390 px before the fix and passed at 390, 540 and 1280 px after it.
+- [x] Added a bounded PDF.js reader for authorized public PDFs: original page graphics, equations, selectable text, page/version-aware selection, reading-position restore, and an original-document fallback. The deterministic PDF harness passed page navigation, selection, saved highlights, figure provenance and forced asset failure. Native ChatGPT worker/CSP behavior remains unverified.
+- [x] Added a safe HTML figure renderer with original captions and provenance. It only renders sanitized raster assets delivered by LinkTrail; arbitrary scripts and unrestricted iframes remain disabled.
+- [x] Generalized cross-workspace connections around the active question, selected passage and workspace objective. An unrelated wetlands topic passed and source evidence remains separate from suggested comparisons and untested hypotheses.
+- [x] Upgraded reading state to source/version/section progress with stable event deduplication, pre-navigation checkpoints, opt-in/pause/delete controls and no inferred-understanding claim. Added explicit write-preview cancellation and server-side reauthorization checks.
+- [x] Added pinned CI for typecheck, build, deterministic tests and package checks. Local equivalents pass; the hosted CI workflow has not run until these changes are pushed.
 - [ ] LinkTrail’s local demo backend is seeded in a dedicated database and answers on port 3483. The registered tunnel could not start because the runtime host had no value for `OPENAI_TUNNEL_KEY_PROD`. ChatGPT in the Business workspace offered **Add custom MCP server → Tunnel**. A credential with **Tunnels Read + Use** is needed to verify runtime health and proceed with creation and installation.
 - [ ] Reopened Platform Plugins in Business / `pluginhackathon`. The latest **Upload Plugin** dialog showed a file chooser without the earlier identity prompt at this stage. Developer identity and upload acceptance remain unverified until a deployable ZIP can be tested.
 
@@ -50,9 +55,12 @@ Updated December 10, 2026. Submission deadline **4 p.m. Pacific**.
 | --- | --- | --- |
 | Original job link, child source, XDOF evidence, source-linked 404 fallback | Live public retrieval | PASS |
 | Missing/malformed URL, blocked destination, private workspace, source revision, stale write, timed-out retry, deduplication, fresh DB read | Node tests | PASS |
-| Tool discovery and live end-to-end write/read | MCP Inspector and local MCP integration tests | PASS |
+| Tool discovery and live end-to-end write/read | MCP Inspector and local MCP integration tests | PASS. 0 errors; one SDK-generated mention-schema warning. |
 | Selection context including original URL and resolved URL, no automatic message, user-triggered draft, cancel, save/reopen | Browser with emulated MCP Apps host and real backend | PASS |
 | Linked arXiv abstract, versioned HTML, section jump, selection, and PDF fallback | Browser with emulated MCP Apps host and real backend | PASS |
+| Original PDF pages, selectable text, page/version selection, figures and fallback | Deterministic PDF browser harness | PASS locally; native ChatGPT NOT TESTED |
+| Unrelated-topic connections; evidence versus suggestions/hypotheses | Node integration tests | PASS |
+| Source/version/section reading continuity and write cancellation | Node and browser harnesses | PASS locally |
 | Local package template and ZIP entry checks | Package check and test archive | PASS |
 | Listing inputs | Plugin Eval | FAIL. Website, privacy and terms URLs missing. |
 | Hosted endpoint and draft ZIP acceptance | Platform | NOT TESTED. Stable endpoint pending. The latest file chooser leaves identity acceptance unverified. |

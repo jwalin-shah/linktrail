@@ -17,6 +17,34 @@ The Cerebral Valley deadline is **4 p.m. Pacific on December 10, 2026**. The ent
 
 Use the signed-in Business workspace's plugin menu. The official flow is **Plugins → + → Add custom MCP server → Tunnel → Create as a plugin**. Configure the connection's real authentication, install it from **Personal**, and run the prompt to open LinkTrail in a new conversation. For a tunnel, connect only a dedicated LinkTrail instance with isolated demo data. Associate the tunnel with both the intended Platform organization and ChatGPT workspace. Creating a tunnel requires Tunnels Read and Manage. Running or selecting it requires Read and Use. The local admin credential reference was present, but its backing environment variable was absent during the first check. Enter a restricted credential securely on the local host if required and share only the non-secret tunnel ID. [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) · [Connect to ChatGPT](https://developers.openai.com/plugins/deploy/connect-chatgpt)
 
+### Start the registered LinkTrail tunnel
+
+Confirm the LinkTrail row in [Platform Tunnels](https://platform.openai.com/settings/organization/tunnels) shows both **Business** and **Jwalin Shah’s Workspace**. Use a dedicated LinkTrail backend with seeded public demo data. The prepared demo backend uses port `3483`.
+
+Ask the owner to make a scoped credential available locally through a protected file or credential provider, and obtain only its reference. The restricted runtime key and the ChatGPT plugin operator need **Tunnels Read + Use** at the organization level. Reuse the existing tunnel. Set `LINKTRAIL_TUNNEL_KEY_REF` to the supplied reference and attach:
+
+```sh
+tunnel-client runtimes connect --alias linktrail \
+  --tunnel-id tunnel_6b1af2d7362c8191b5d5db032de2b18a \
+  --runtime-api-key "${LINKTRAIL_TUNNEL_KEY_REF}" \
+  --mcp-server-url http://127.0.0.1:3483/mcp
+tunnel-client runtimes status linktrail --json
+```
+
+Check the managed process, ready and healthy flags, and control-plane polling before creating the ChatGPT connection. In ChatGPT, select the Business workspace and create the private plugin using the matching server authentication. For the isolated demo backend, the loopback MCP service uses the seeded demo identity and relies on the restricted tunnel for access. Install via **Personal**, check the discovered tools in plugin details, and compare with a local MCP `tools/list`. Then run the native acceptance checks below.
+
+### Native reader and tool acceptance
+
+| Check | Native pass evidence |
+| --- | --- |
+| Discover tools and open the reader | Native tool discovery shows the expected names and visibility. Open LinkTrail from a fresh thread and the global sidebar. Find a workspace and a saved source through composer mentions. |
+| Read original diagrams and equations | Open an authorized public PDF inside the actual sandbox. Check original figures and equations, a long paper, zoom, text selection, and a narrow panel. Compare a sampled page against the same version at the publisher. For an HTML paper, confirm figure captions and original provenance. |
+| Put a passage or figure into context | Select a passage, replace it with a second, then clear it. Attach a figure where supported. Confirm the draft is editable and explicit Send is required. Read the model response and compare its cited excerpt, page or section, figure reference, and version to the original. |
+| Continue across chats | With reading progress enabled, navigate away, open a fresh chat, and return to the saved source, version, and position. Disable tracking and delete saved progress through the reader. |
+| Confirm durable work | Follow the Robocurve link to RoboHarm, retrieve the previous XDOF evidence, save an explicitly untested hypothesis, and read back the same entry from a new chat. A canceled preview cannot create an entry. |
+| Handle failures plainly | Test an unavailable document, an unsupported PDF or blocked worker, and an unavailable figure. Open the original fallback and verify that the reader explains what is available. |
+| Capture evidence | Record the actual ChatGPT conversation ID and a screen recording under one minute and 200 MB. Record browser-harness, local MCP, hosted, and native results in their respective tracker rows. |
+
 The official desktop authoring path can wrap a registered `plugin_asdk_app_…` connection in `.app.json` for local marketplace testing. The Platform upload uses the hosted HTTPS package below. [Local testing](https://developers.openai.com/plugins/build/plugins#create-and-test-a-plugin-locally-with-an-mcp-server) · [Portable draft constraints](https://developers.openai.com/plugins/deploy/submission#automatically-provide-submission-and-review-information)
 
 ## Build the private draft ZIP
@@ -30,7 +58,7 @@ node scripts/package.mjs --endpoint "${LINKTRAIL_MCP_URL}"
 
 Only use the default anonymous MCP setting for an intentionally anonymous, isolated demo deployment. If the deployment uses OAuth, add `--auth-config PATH` with the public OpenAI MCP auth object. Keep credentials, user research, databases, the application source, and the recording out of the package. The script creates `../LinkTrail-Plugin-Draft.zip` with the root-level Codex manifest, one remote MCP connection, and the listing image. It checks the ZIP member list and integrity before writing the final file. Private development via Secure MCP Tunnel can verify ChatGPT interaction while the hosted HTTPS connection is still being prepared. [Official ZIP upload and authentication](https://developers.openai.com/plugins/deploy/submission)
 
-At [Platform Plugins](https://platform.openai.com/plugins), select the intended organization and project, choose **Upload new or existing plugin**, select the verified **Developer identity**, and upload the ZIP. Confirm the plugin detail page shows a new draft with the intended package version. Check the server URL and connection state in **MCPs**. The initial browser check in the Business organization and `pluginhackathon` project showed the upload flow blocked by unverified developer identity. Finish verification from the intended account. Organization owners can submit, and other members need Apps Management Write. [Official upload flow](https://developers.openai.com/plugins/deploy/submission#1-upload-your-plugin-zip)
+At [Platform Plugins](https://platform.openai.com/plugins), select the intended organization and project and choose **Upload new or existing plugin**. The live dialog reached file selection. Complete any developer identity prompt through the owner and upload the reviewed ZIP. Confirm the plugin detail page shows a new draft with the intended package version. Check the server URL and connection state in **MCPs**. The initial browser check in the Business organization and `pluginhackathon` project showed the upload flow blocked by unverified developer identity. Finish verification from the intended account. Organization owners can submit, and other members need Apps Management Write. [Official upload flow](https://developers.openai.com/plugins/deploy/submission#1-upload-your-plugin-zip)
 
 The package has slots for real public review metadata through `LINKTRAIL_DEVELOPER_NAME`, `LINKTRAIL_WEBSITE_URL`, `LINKTRAIL_SUPPORT_URL`, `LINKTRAIL_PRIVACY_URL`, and `LINKTRAIL_TERMS_URL`. Public Directory review would also require the domain verification and review setup shown by Platform. [Listing metadata](https://developers.openai.com/plugins/deploy/submission#listing-metadata)
 

@@ -22,7 +22,7 @@ npm run seed
 npm start
 ```
 
-If the checkout already exists, start from its directory. Point the authorized tunnel at `http://127.0.0.1:3473/mcp`; the local server must be running. Use a runtime credential reference from the existing setup and verify tunnel status before creating the ChatGPT connection. Use a new database through `LINKTRAIL_DB` for a fresh recording.
+If the checkout already exists, start from its directory. Point the authorized tunnel at `http://127.0.0.1:3483/mcp`; the prepared demo server must be running on that port. Use a runtime credential reference from the existing setup and verify tunnel status before creating the ChatGPT connection. Use a new database through `LINKTRAIL_DB` for a fresh recording.
 
 ## API grant readback
 
