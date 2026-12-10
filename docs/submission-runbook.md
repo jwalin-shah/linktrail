@@ -1,6 +1,6 @@
 # LinkTrail hackathon submission
 
-The Cerebral Valley deadline is **4 p.m. Pacific on December 10, 2026**. The entry includes a successful private Platform plugin draft upload and a one-minute screen recording at most 200 MB. Upload the draft in the intended Platform organization and project. Leave Directory review and the final hackathon submission for the owner's review. [Hackathon developer guide](https://built-for-chatgpt-dec-2026.openai.chatgpt.site/guide.md) · [Cerebral Valley form](https://cerebralvalley.ai/e/openai-built-for-chatgpt-sf-hackathon/hackathon/submit)
+The Cerebral Valley deadline is **4 p.m. Pacific on December 10, 2026**. The live Cerebral Valley form requires a successful Platform draft ZIP upload and a one-minute screen recording up to 200 MB. It describes a simple recording with voiceover as ideal. Upload the draft in the intended Platform organization and project. Leave Directory review and the final hackathon submission for the owner's review. [Hackathon developer guide](https://built-for-chatgpt-dec-2026.openai.chatgpt.site/guide.md) · [Cerebral Valley form](https://cerebralvalley.ai/e/openai-built-for-chatgpt-sf-hackathon/hackathon/submit)
 
 ## Form details
 
@@ -9,9 +9,9 @@ The Cerebral Valley deadline is **4 p.m. Pacific on December 10, 2026**. The ent
 | Team name | LinkTrail, proposed |
 | Registered team member shown in the form | Jwalin Shah. Confirm the complete roster before submission. |
 | Project name | LinkTrail |
-| Codex/ChatGPT thread IDs | [Copy-ready verified IDs](THREAD-IDS.md). Add the live demo ID after the native run. |
-| Specialty selections | Best Plugin Extension once the native panel is verified. Best Use of MCP Spec is a secondary fit if the demo shows a specific call and safe retry behavior. |
-| Upload and recording evidence | Attach the 54.625-second native recording and add the Platform draft ID after successful upload. |
+| Codex/ChatGPT thread IDs | [Copy-ready verified IDs](THREAD-IDS.md), including both conversations used for the final demo. |
+| Specialty selections | Best Plugin Extension matches the visible passage action, editable workspace and Studio change. Best Use of MCP Spec is optional if the presenter explains a specific tool call and its safety check. |
+| Upload and recording evidence | Attach the 56.875-second native recording and check the draft-upload confirmation only after Platform accepts the ZIP. |
 
 ## Private ChatGPT connection
 
@@ -78,26 +78,31 @@ The package has slots for real public review metadata through `LINKTRAIL_DEVELOP
 
 ## Demo and judging copy
 
-**LinkTrail** is an interactive research workspace inside ChatGPT. Read an original paper, ask about a passage without losing your place, and come back to what you learned in a new chat.
+**LinkTrail** is an interactive research workspace inside ChatGPT. **Pick up where your research left off.**
 
-Use **Pick up where your research left off** as the tagline. Robotics interview preparation is the opening example. The core workflow can apply to other sources and research topics. The test suite also exercises unrelated wetlands research.
+**Project description.** LinkTrail helps students, researchers, and interview candidates keep a useful thread through papers and ChatGPT conversations. Start with a question in an empty workspace. ChatGPT can find and add a public source. Read its original PDF beside the conversation, ask about an exact passage, and save the question or experiment you want to continue in your next chat.
 
-The exported **LinkTrail-Native-Demo.mp4** is 54.625 seconds and 2,236,835 bytes. It uses real Brave window footage from the [native research chat](https://chatgpt.com/c/6b1b22ce-39a0-83e8-98d0-0428942a9872) and [separate recovery chat](https://chatgpt.com/c/6b1b2484-eb84-83e8-ba1c-111023bfa66b), with captions and loading gaps cut. The raw window recordings were retained locally. The fullscreen Studio clip shows both result rows. The original PDF uses side-by-side so ChatGPT’s explanation stays visible.
+**Specific plugin features.** The public-source import tool adds an authorized original PDF to the active workspace. The native reader supplies versioned passage context to ChatGPT without leaving the page. Studio lets the user change a grasp check and see the result in a labeled teaching example. The saved brief keeps the next experiment and original page. LinkTrail checks the quoted passage before saving, and a separate chat can recover the entry through its normal read tools.
 
-| Time | On screen | Voiceover script |
+### Voiceover for the final cut
+
+**LinkTrail-After-the-Cup-Slips.mp4** is 56.875 seconds and 2,060,454 bytes. It uses real native Brave captures from the [seed, reading, and save chat](https://chatgpt.com/c/6b1b2c96-38d4-83e8-9e0a-36de23c2d2cf) and [independent recovery chat](https://chatgpt.com/c/6b1b2f4f-1740-83e8-89b1-7c95aa8de19d). The first workspace started at zero sources. ChatGPT imported the original PDF from its public publisher without a pasted URL. Waits are shortened in the edit. The capture shows side-by-side reading and the fullscreen layout with ChatGPT floating over Studio. The existing export has captions for review.
+
+| Time | On screen | Read aloud |
 | --- | --- | --- |
-| 0–6 s | Robocurve role and research collection | “I was preparing for a robotics interview and kept losing my place across articles, papers, and chats.” |
-| 6–21 s | ACT’s original figure, selected passage, and **Explain this** | “LinkTrail opens the original paper beside ChatGPT. I highlight a passage, click Explain this once, and stay on the same page.” |
-| 21–26 s | Brief with ACT, RoboHarm, and Ember-0 anchors | “Saved evidence turns that explanation into a question about grasp verification.” |
-| 26–38 s | Fullscreen Studio comparison | “If a robot drops the cup, what happens next? In this synthetic example, verification cuts uncorrected actions from five to zero.” |
-| 38–46 s | Source-backed Interview Prep and direct save | “That gives me a real interview question. I can save my answer alongside the source.” |
-| 46–55 s | Separate fresh chat and return to ACT page 3 | “A new conversation recovers the brief, my next question, and the exact page. That’s LinkTrail.” |
+| 0–7 s | Empty workspace and the source request. | Can a robot tell it dropped the cup before it keeps moving? That’s my robotics interview question. |
+| 7–21 s | The imported ACT paper, original Figure 4, selection, and Explain this. | From an empty workspace, I ask LinkTrail to find the ACT paper. It brings the original PDF into ChatGPT. I highlight the line about predicting several moves, and the figure stays open. |
+| 21–34 s | Fullscreen Studio with the optional chat overlay and verifier switch. | That raises a timing question. In this teaching example, the cup slips. Three planned moves continue without a check. Turn the check on, and zero continue. |
+| 34–44 s | The brief appears in LinkTrail with its source and next experiment. | Now I have a real experiment. Compare false completions and recovery time with and without a grasp check. I save that with the source. |
+| 44–57 s | A separate chat recovers the question and follows its citation to Figure 4. | I open a fresh chat. LinkTrail picks up the exact question and takes me back to Figure Four. I can continue where I left off. |
+
+Record one take while watching the cut. Speak the table’s third column and leave a short pause between rows. Export your recording as M4A or WAV so it can be mixed into the same video.
 
 | Rubric | Visible proof |
 | --- | --- |
-| User value | One interview question grows out of real research and survives the chat that produced it. |
-| Use of plugins | The native reader sends selected context to ChatGPT, and the original PDF stays visible. |
-| Technical execution | A saved brief restores the exact question and three versioned source anchors. The test suite covers rejected evidence, canceled reviews, known ownership boundaries and fallbacks. Codex helped implement, test, and verify the integration. |
-| Live demo and originality | An original paper becomes an interactive explanation and a reusable, evidence-linked research record. |
+| User value | One interview question grows from an empty workspace into a specific experiment the user can continue. |
+| Use of plugins | ChatGPT finds and imports a real source. A native selection sends the exact paper passage while the original stays open. |
+| Technical execution | The app rejects mismatched evidence and validates the cited revision before saving. Fresh-chat readback returns the exact next question and original page. Codex helped implement and verify the integration. |
+| Live demo and originality | One question drives the same paper, labeled synthetic simulation, and saved next experiment through two conversations. |
 
-Show the core workflow. Use the prepared Rhoda and Robocurve inventories for judge questions about generalization. Platform draft acceptance and the form receipt are separate submission gates.
+The broader Robocurve/XDOF evidence and Rhoda workspace are supporting examples for judge questions. Complete the roster and owner review. Keep the ZIP gate open until Platform actually accepts the draft. [Deployment and live checks](deployment-release-checklist.md)
