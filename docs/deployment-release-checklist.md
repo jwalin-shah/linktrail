@@ -1,6 +1,6 @@
 # Private hosted draft: deployment and release checklist
 
-The isolated DigitalOcean host is live with a health-only HTTPS endpoint. The intended outcome is an authenticated remote MCP endpoint for a **private Platform draft**, plus a native ChatGPT test. The owner's separately uploaded reference ZIP is already visible as a [Platform draft](https://platform.openai.com/plugins/manage/plugins_6b1b3481ef188191847bead64e2a7a64) without an MCP connection. Public directory review and publication require separate owner review.
+The isolated DigitalOcean Droplet was permanently deleted at the owner's request on December 10, 2026. The steps below describe how to deploy again if a hosted MCP is needed. The owner's separately uploaded reference ZIP is visible as a [Platform draft](https://platform.openai.com/plugins/manage/plugins_6b1b3481ef188191847bead64e2a7a64) without an MCP connection. Public directory review and publication require separate owner review.
 
 The private Secure MCP Tunnel remains the private/local test path. A hosted endpoint is a separate, isolated environment for Platform’s remote-server draft flow. Do not move the local database, local tunnel key, or private research records into this deployment.
 
@@ -12,7 +12,7 @@ The private Secure MCP Tunnel remains the private/local test path. A hosted endp
 - [`../deploy/plugin-auth.example.json`](../deploy/plugin-auth.example.json) is the public OAuth section for the plugin package. Replace the tenant and client ID, then keep the working copy outside the repository. It contains no client secret.
 - The default mounted database starts empty at `/data/linktrail.sqlite`. For the native hosted test, sign in as the dedicated demo user and create/import the public XDOF sources through LinkTrail tools. `npm run seed` defaults to `local-demo`; those records will not appear for an Auth0 user and must not be mistaken for hosted test data.
 
-The [approved San Francisco Droplet](https://cloud.digitalocean.com/droplets/628645801) is active. Its Docker Compose configuration validated and built the committed Node image. The provisional `linktrail-143-198-134-144.sslip.io` hostname resolves to the Droplet and serves a trusted TLS certificate. The host-only `compose.bootstrap.yaml` uses `Caddyfile.bootstrap` to allow only [HTTPS health](https://linktrail-143-198-134-144.sslip.io/healthz). `/mcp` returns 503. The deployment uses a fresh Docker volume and no private research data. Auth0 and Platform domain verification remain untested.
+The San Francisco Droplet `linktrail-mcp-draft` (628645801) previously ran a verified Compose build of the committed Node image. The provisional hostname served a trusted TLS certificate and `/healthz` returned 200. The bootstrap Caddy configuration kept `/mcp` at 503. Before deletion, the host had zero workspaces, sources and entries. DigitalOcean showed an empty Droplets list after deletion. Auth0 and Platform domain verification remain untested.
 
 ### Local validation of prepared files
 
@@ -22,7 +22,7 @@ The [approved San Francisco Droplet](https://cloud.digitalocean.com/droplets/628
 
 ## Owner inputs still required
 
-1. The approved Droplet has a public IPv4 address. The provisional hostname is derived from that address. Verify Platform accepts the exact hostname for domain verification before treating it as the release address. A permanent hostname can use an owner-controlled domain and a reserved IP later.
+1. A new Droplet and hostname are needed if the hosted deployment resumes. Verify Platform accepts the exact hostname for domain verification before treating it as the release address. A permanent hostname can use an owner-controlled domain and a reserved IP.
 2. Confirm backup and retention choices for any data stored beyond the test workspace. The default volume survives app restarts and rebuilds on this Droplet.
 3. An isolated Auth0 tenant and dedicated test user. No Auth0 tenant, client, API, callback, or live token has been configured or verified.
 4. A support contact, privacy contact, publisher identity, retention/deletion policy, and reviewed product/legal copy for public metadata pages.
@@ -104,9 +104,9 @@ OpenAI references: [submission and domain verification](https://developers.opena
 
 | Check | State | Evidence needed to mark passed |
 | --- | --- | --- |
-| Compose/Caddy deployment template | Running on DigitalOcean | `docker compose config --quiet`, healthy app and running Caddy verified |
-| Persistent empty database | New Docker volume mounted | Authenticated test data survives container restart |
-| DNS and HTTPS | Provisional hostname resolves, trusted certificate and `/healthz` 200 verified | Verify Platform domain challenge on the exact host and MCP protected-resource metadata |
+| Compose/Caddy deployment template | Build and health verified before teardown | Deploy again only if the owner requests hosted MCP |
+| Persistent empty database | Empty local Docker volume removed with the Droplet | Use a fresh volume on any new host and verify authenticated test data survives container restart |
+| DNS and HTTPS | Trusted certificate and `/healthz` 200 verified before teardown | Use a new verified hostname and check Platform domain verification and MCP protected-resource metadata |
 | Auth0 runtime verifier | Fixture-tested in repo only | Live issuer/JWKS/audience/scope validation through ChatGPT login |
 | OAuth client and callback | Not configured | Platform flow accepts Auth0 client and exact callback; no client secret in ZIP |
 | Tool discovery and data isolation | Not tested on hosted endpoint | Authenticated native `tools/list`, negative-token checks, two-subject isolation |
@@ -118,7 +118,7 @@ OpenAI references: [submission and domain verification](https://developers.opena
 
 ## Current blockers
 
-1. The provisional hostname has valid TLS. Platform has yet to verify domain control for it.
+1. Hosting was decommissioned. A future deployment requires a new host and validation of its HTTPS hostname.
 2. No isolated Auth0 tenant, API audience, application, callback, or live ChatGPT OAuth flow has been configured. Auth0’s `resource` compatibility must be tested live.
 3. The Platform challenge token is unavailable. Enable the reviewed Caddy challenge route when deploying the real MCP configuration.
 4. Public page content, support/privacy contacts, publisher identity, and data policies require owner review and actual stable URLs.

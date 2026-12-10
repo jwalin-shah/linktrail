@@ -83,15 +83,15 @@ Updated December 10, 2026. Submission deadline **4 p.m. Pacific**.
 
 ## Next in order
 
-The owner approved the isolated DigitalOcean Droplet. The committed Node image and Caddy are running with a new empty Docker volume. [HTTPS health](https://linktrail-143-198-134-144.sslip.io/healthz) returned 200. The public MCP route returns 503 until Auth0 is ready. Platform has the uploaded local-reference draft. The hosted package and public listing setup are tracked in the [deployment checklist](deployment-release-checklist.md).
+The owner approved and later permanently deleted the isolated DigitalOcean Droplet. Before deletion, HTTPS health returned 200, the public MCP route returned 503, and the hosted database had zero workspaces, sources and entries. DigitalOcean showed an empty Droplets list after deletion. The hosted setup is deferred. The [release checklist](deployment-release-checklist.md) preserves the deployment steps.
 
-- [ ] **Hosted authentication and persistence.** Configure Auth0 and verify authenticated access, user isolation and state after restart on the provisioned host.
+- [ ] **Hosted authentication and persistence, deferred.** If hosting resumes, provision a new host, configure Auth0, and verify authenticated access, user isolation and state after restart.
 
 - [ ] **Remaining native acceptance checks.** Recheck the global sidebar entry, saved-resource mentions, context replacement and clearing, editable drafts, fresh Work widget mount and native reader fallback. The recorded private-tunnel workflow and its [verified chat IDs](THREAD-IDS.md) are complete.
 - [ ] **Hosted MCP package and connection.** After Auth0 is ready, verify the public endpoint, build the package with the remote MCP declaration, and check whether Platform accepts it as a new version or requires a separate draft. Run tool discovery and one authenticated end-to-end write/read.
 - [x] **Platform draft ZIP upload.** Version 1.0.0 uploaded. The live Cerebral Valley form asks for the upload, and lists no directory-review requirement. Record the receipt as an upload only. Hosted readiness and the directory findings remain open.
 - [x] **One-minute native demo.** `LinkTrail-Demo-For-Submission.mp4` is 56.8 seconds and 2,829,352 bytes with the owner's narration. It follows one native workflow from an empty workspace and live ACT PDF import to Figure 4, a synthetic check, a saved brief, and independent fresh-chat recovery. [Voiceover and rubric](submission-runbook.md#voiceover-for-the-final-cut).
-- [ ] **Final form.** Confirm the team roster and name, use the verified thread IDs and feature copy, attach the demo, confirm the observed draft ZIP upload, and obtain owner review before submitting.
+- [ ] **Final form readback.** The signed-in Cerebral Valley event page showed **View Submission**. The saved entry's fields and video attachment still need independent readback.
 - [ ] **After the deadline gates.** Verify native deep links, or add file entrypoints, PDF anchors, hosted proactive discovery and Dots only if the core requirements are complete.
 
 ## Paper reader acceptance in ChatGPT
@@ -116,10 +116,10 @@ The owner approved the isolated DigitalOcean Droplet. The committed Node image a
 | Local package template and ZIP entry checks | Package check and test archive | PASS |
 | Listing inputs | Plugin Eval | FAIL. Website, privacy and terms URLs missing. |
 | Draft ZIP upload | Platform | PASS. The local-reference package appears as version 1.0.0 · Draft. Review finds `.app.json`, absent listing URLs and absent icon. MCPs shows no connection. |
-| Hosted endpoint and OAuth | DigitalOcean and Platform | HTTPS `/healthz` 200. `/mcp` returns 503 until Auth0 is configured. Hosted tool scan and authenticated continuity are pending. |
+| Hosted endpoint and OAuth | DigitalOcean and Platform | Prior HTTPS `/healthz` 200 and `/mcp` 503 verified. Droplet permanently deleted at the owner's request. No active hosted MCP endpoint. |
 | Actual ChatGPT panel, message handling, @mentions and sidebar | Native ChatGPT | Private connection refresh, viewer, natural-language import, ACT PDF, contextual one-click explanation, Studio and Interview Prep verified. Plugin composer mention and fresh Work data readback verified. Saved-resource mentions, global sidebar entry and fresh Work widget mount pending. |
 | Native one-minute demo | Recorded native ChatGPT | PASS. Narrated cut is 56.8 seconds, 2,829,352 bytes, 1920×1080 H.264 with AAC audio. |
-| Final form and receipt | Hackathon submission | PENDING. Draft ZIP upload is verified. Video, tool description, thread IDs and owner review remain. |
+| Final form and receipt | Hackathon submission | The signed-in event page showed **View Submission**. Exact saved field and video readback pending. |
 | Dots/MCP Events | Native ChatGPT | NOT TESTED. Stretch scope. |
 
 [Submission thread IDs](THREAD-IDS.md) · [Copy-ready handoff](HANDOFF.md)
