@@ -19,7 +19,7 @@ Use the signed-in Business workspace's plugin menu. The official flow is **Plugi
 
 ### Start the registered LinkTrail tunnel
 
-Confirm the LinkTrail row in [Platform Tunnels](https://platform.openai.com/settings/organization/tunnels) shows both **Business** and **Jwalin Shah’s Workspace**. Use a dedicated LinkTrail backend with seeded public demo data. The prepared demo backend uses port `3483`.
+Confirm the LinkTrail row in [Platform Tunnels](https://platform.openai.com/settings/organization/tunnels) shows both **Business** and **Jwalin Shah’s Workspace**. Use a dedicated LinkTrail backend with seeded public demo data. The current isolated demo uses port `3484`.
 
 Ask the owner to make a scoped credential available locally through a protected file or credential provider, and obtain only its reference. The restricted runtime key and the ChatGPT plugin operator need **Tunnels Read + Use** at the organization level. Reuse the existing tunnel. Set `LINKTRAIL_TUNNEL_KEY_REF` to the supplied reference and attach:
 
@@ -27,13 +27,15 @@ Ask the owner to make a scoped credential available locally through a protected 
 tunnel-client runtimes connect --alias linktrail \
   --tunnel-id tunnel_6b1af2d7362c8191b5d5db032de2b18a \
   --runtime-api-key "${LINKTRAIL_TUNNEL_KEY_REF}" \
-  --mcp-server-url http://127.0.0.1:3483/mcp
+  --mcp-server-url http://127.0.0.1:3484/mcp
 tunnel-client runtimes status linktrail --json
 ```
 
 Check the managed process, ready and healthy flags, and control-plane polling before creating the ChatGPT connection. In ChatGPT, select the Business workspace and create the private plugin using the matching server authentication. For the isolated demo backend, the loopback MCP service uses the seeded demo identity and relies on the restricted tunnel for access. Install via **Personal**, check the discovered tools in plugin details, and compare with a local MCP `tools/list`. Then run the native acceptance checks below.
 
 ### Native reader and tool acceptance
+
+Start with the [native interview evaluation](native-evaluation.md) for one complete workflow and friction measurements.
 
 | Check | Native pass evidence |
 | --- | --- |

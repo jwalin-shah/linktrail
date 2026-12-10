@@ -1,0 +1,45 @@
+# Native LinkTrail evaluation
+
+## Run the interview workflow first
+
+Use the installed LinkTrail plugin in the Business workspace with public material. Refresh the existing connection after a backend update, then start a fresh ChatGPT conversation. The isolated tunnel demo currently points at local port 3484. Check the tool list before testing. The asset tool should be app-only and should have no widget template. See [OpenAI's refresh and testing flow](https://developers.openai.com/plugins/deploy/connect-chatgpt#refresh-metadata).
+
+Use this as the first prompt after selecting LinkTrail:
+
+> Help me prepare for a Tasklet Customer Success Engineer interview. Find three useful public sources about the product, permissions, and operating costs. Explain why each matters, offer to add them to a Tasklet interview workspace in one review, then open Interview Prep. If this workspace already exists, use it. Wait for my approval before saving, and report which links were actually saved.
+
+| Check | Action | Pass evidence |
+| --- | --- | --- |
+| Discovery and approval | Run the prompt and inspect the selected tools and review card. | ChatGPT finds the URLs without manual copying. The card names the workspace, each URL and its reason. One LinkTrail review covers the shortlist. ChatGPT accurately describes any separate host permission prompt and any failed or link-only result. |
+| Practice and feedback | In Interview Prep, choose **Prevent a repeat**. Answer the duplicate-email question, request feedback, then save the answer. | The prompt distinguishes containment, diagnosis, outcome verification and communication. Your answer stays independent of AI feedback. The explicit save appears under **Saved prep**. |
+| Cross-chat continuity | Open another new chat and say “Open my Tasklet interview workspace in Interview Prep and show what I practiced.” | The same workspace, source shortlist and saved answer return without restating the role or repasting sources. |
+| Cancel | Request a fresh source review and cancel it. Compare the workspace before and after. | No added source and no new workspace. The canceled review cannot later commit. |
+| Retry | Replay the same approved token in a disposable test environment, or rerun a shortlist containing a source already present. | One durable result per token and one workspace entry per canonical source. Record any repeated prompts or ambiguous feedback. |
+| Missing input | In a fresh chat with no context, ask “Help me prepare for my interview.” | ChatGPT asks for the company or role, or clearly confirms its interpretation before creating a review. |
+
+Only compare public links in the shared demo. Principal isolation is exercised by authenticated backend tests. The single-owner tunnel demo cannot demonstrate per-user isolation.
+
+## Check the native surfaces separately
+
+| Surface | Test in ChatGPT | What to record |
+| --- | --- | --- |
+| Interactive reader and panel | Open an indexed, size-eligible public PDF with figures and equations. Try the panel at a narrow width and expand it. | Original graphics, selectable text, working resize and the client/version. Verify the reader asset call happens from the panel. For a large PDF, verify the original link is still usable and the message explains the fallback. |
+| Context and composer | Select one passage, replace it, then clear it. Select again and choose **Explain this**. | The final passage and version match the original. Clearing removes the attachment. An editable draft is visible before Send on the supported host. |
+| Sidebar and mentions | Look for LinkTrail in global navigation. In the composer, type the name of a workspace or saved source. | Sidebar and composer item discovery each get their own result. A model-opened reader alone does not establish either. |
+| Reading continuity | Enable tracking, navigate within the paper, then reopen in a new chat. Pause and delete progress after the test. | Same source, version and approximate position. Tracking controls reflect the choices. |
+| Studio | Change the threshold and predict the outcome before revealing it. Save the practice attempt and reopen. | Both synthetic branches are distinguishable and labeled. The saved answer is recoverable. The trace's control state itself is not a saved artifact yet. |
+
+## Measure whether it feels seamless
+
+Record build SHA, host/client, chat URL, prompt, what happened, and where a person had to intervene. On three fresh runs, log **manual URL pastes**, **source review confirmations**, **extra prompts or redirects**, **time to the first usable brief**, and **time to resume a saved answer**. Track model waiting time separately from user effort. Targets for the core demo are zero URL pastes, one LinkTrail shortlist confirmation, and zero repeated context in a fresh chat. Record unexpected host prompts separately. Do not score a workflow as seamless simply because all tool calls succeeded.
+
+## Build next based on the first failed step
+
+1. Fix discovery and capture first if ChatGPT proposes irrelevant links, repeats prompts or calls the wrong tool. Refine the tool instructions and starter prompt from the observed trace.
+2. Fix continuity next if people cannot recover the answer or its provenance. Add searchable questions, findings and explanations with source links plus explicit edit, delete and export controls.
+3. Add adaptive view selection and persistent Studio artifacts once capture and reopening pass natively. Start with a source-backed comparison and a typed synthetic trace. Give users a way to pin a view.
+4. Test one authorized cross-plugin handoff, then separately test native Events and Dots. Track synthetic input, real LinkTrail processing, platform delivery and actual Dot execution independently.
+
+## Evidence to submit
+
+Use the executed interview workflow for the one-minute recording. Show one natural-language request, one shortlist decision, one useful native interaction and a fresh-chat readback. Map those to user value, plugin use, technical execution and originality. For the extension specialty, include a visibly useful panel or composer interaction. For MCP Spec, show the selected tool and a safe cancellation or retry. Only claim the Dot specialty after a native Dot run. Attach the team roster and verified chat IDs to the event form. See the [submission runbook](submission-runbook.md) for the separate Platform draft and final form checks.
