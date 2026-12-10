@@ -18,6 +18,12 @@ See [the recovered research chats](THREAD-IDS.md#recovered-research-inputs) and 
 
 First rehearse cold-start creation once off-camera. Approve an import shortlist, then open the original evidence. For the recording, keep public sources ready and make the first conversation brief live. Use a separate conversation for the reopening check. These are targets until observed in ChatGPT.
 
+### Public PDF to show on screen
+
+Use the version-pinned [robotics demonstrations paper](https://arxiv.org/pdf/1709.10089v2). Page 2 has a sequence of original block-stacking images and page 3 has equations. It indexed at 8 pages and about 2.24 MB within the current reader bounds. Use it to prove page fidelity. Use Ember-0 and RoboHarm as the evidence for the evaluation brief.
+
+Run `npm run build` and `python3 web/public_demo_check.py` for the reproducible local rehearsal. It uses a fresh database and real public sources to validate original figure pixels and the text layer, a two-anchor brief, explicit approval, a fresh reopen, an editable continuation draft, and versioned evidence navigation. The test host emulates ChatGPT. Repeat these steps in ChatGPT before recording or claiming native proof.
+
 | Time | Show | Evidence |
 | --- | --- | --- |
 | 0–10 s | Fresh ChatGPT conversation, open the XDOF objective and retrieve the two sources. | Tools and workspace work in the host. |
