@@ -4,10 +4,11 @@ import { createRoot } from "react-dom/client";
 import { askChat, call, connect, getSource, openOriginal, updateSelection } from "./bridge.js";
 import { ReaderFigure } from "./figure-reader.js";
 import { PaperReader, pdfSelection } from "./paper-reader.js";
+import { Studio } from "./studio.js";
 import type { Connection, Entry, Evidence, Passage, PreviewData, Reading, Section, Source, SourceFigure, SourceLink, WorkspaceState } from "./types.js";
 import "./style.css";
 
-type View = "Read" | "Connections" | "Learn" | "Practice" | "Updates";
+type View = "Read" | "Connections" | "Learn" | "Practice" | "Studio" | "Updates";
 type Cursor = { workspaceId: string; sourceId: string; version?: string; sectionId?: string; position?: number };
 type Preview = PreviewData & { after: (result: CommitResult) => Promise<void> };
 type CommitResult = { workspaceId: string; sourceId?: string; version?: string; entryId?: string };
@@ -15,7 +16,7 @@ type WritePayload = Record<string, unknown>;
 type ReadingEvent = Cursor & { action: "save"; eventId: string; trackingId: string; activeSeconds: number };
 
 const initial: WorkspaceState = { workspace: null, workspaces: [], sources: [], relationships: [], entries: [], reading: null };
-const views: View[] = ["Read", "Connections", "Learn", "Practice", "Updates"];
+const views: View[] = ["Read", "Connections", "Learn", "Practice", "Studio", "Updates"];
 const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
 const messageText = (error: unknown) => error instanceof Error ? error.message : String(error);
 const domain = (url: string) => {
@@ -773,6 +774,12 @@ function LinkTrail() {
           <button type="button" className="button-secondary" disabled={!answer.trim() || !prompt.trim() || globalDisabled} onClick={() => void prepareWrite("save_learning_attempt", { text: prompt.trim(), answer: answer.trim() })}>Save answer</button>
         </div>
       </div>}
+
+      {view === "Studio" && <Studio
+        disabled={globalDisabled}
+        savePrediction={(text, answer) => void prepareWrite("save_learning_attempt", { text, answer })}
+        askQuestion={(question) => void ask(sourcePrompt(question))}
+      />}
 
       {view === "Updates" && <div className="view-panel">
         <div className="view-heading"><h1>Research updates</h1>{existingWorkspace && <button type="button" className="button-secondary" disabled={globalDisabled} onClick={() => void perform("Refreshing workspace…", async () => { await refresh(existingWorkspace); setNotice("Workspace refreshed."); })}>Refresh</button>}</div>

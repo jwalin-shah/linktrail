@@ -2,6 +2,11 @@
 
 Longer-term product direction and proposed acceptance tests: [Knowledge architecture](knowledge-architecture.md).
 
+[Live evaluation workflow](live-evaluation.md) records the current source, approval, Studio and fresh-readback checks.
+
+- [x] Integrated Studio into the reader. The local host harness verified both synthetic trace outcomes, prediction before reveal, explicit approval, fresh readback of the saved practice attempt and 390 px layout.
+- [x] Added ChatGPT output template metadata to model-generated previews. The MCP regression verifies the preview token and app-only commit, with no mutation during preview. Native preview rendering remains to be reproduced.
+
 See [current and proposed architecture diagrams](architecture-diagrams.md) for the application, Studio and event boundaries. The standalone Studio prototype demonstrates a labeled synthetic trace independently of ChatGPT.
 Hosted Node deployment gates: [release checklist](deployment-release-checklist.md). Public website, privacy, terms and support copy: [page drafts](public-pages-draft.md). Draft publication still requires owner-provided identity and operational details.
 

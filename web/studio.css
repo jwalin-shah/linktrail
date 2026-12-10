@@ -1,0 +1,11 @@
+.studio { max-width: 920px; }
+.studio .studio-toggle { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.studio input[type="range"] { display: block; width: 100%; max-width: 380px; margin: 8px 0 12px; }
+.studio-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; margin: 12px 0; }
+.studio-details > div { padding: 12px; border-radius: 8px; background: var(--panel-light); }
+.studio-details dt { color: var(--muted); font-size: .8rem; font-weight: 650; }
+.studio-details dd { margin: 4px 0 0; }
+.studio-prediction { border: 0; padding: 0; margin: 15px 0; }
+.studio-prediction legend { font-weight: 700; margin-bottom: 8px; }
+.studio .studio-prediction label { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-weight: 400; }
+.studio input[type="checkbox"], .studio input[type="radio"] { width: auto; }

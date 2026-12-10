@@ -9,6 +9,46 @@ import { APP_URI, makeServer } from "../server/register.js";
 import { Store } from "../server/store.js";
 import { EMBER, JOBCURVE } from "../server/connections.js";
 
+test("model-initiated write preview opens the review app without committing", async () => {
+  const store = new Store(":memory:");
+  const app = toNodeHandler(createMcpHandler(() => makeServer(store, "test")));
+  const server = createServer((req, res) => { void app(req, res); });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const client = new Client({ name: "LinkTrail preview test", version: "1" });
+
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${address.port}/mcp`)));
+    const { tools } = await client.listTools();
+    const previewTool = tools.find(({ name }) => name === "research_preview_write");
+    const commitTool = tools.find(({ name }) => name === "research_commit_write");
+    const previewMetadata = previewTool?._meta as {
+      ui?: { resourceUri?: string };
+      "openai/outputTemplate"?: string;
+    } | undefined;
+    const commitMetadata = commitTool?._meta as { ui?: { visibility?: string[] } } | undefined;
+    assert.equal(previewMetadata?.ui?.resourceUri, APP_URI);
+    assert.equal(previewMetadata?.["openai/outputTemplate"], APP_URI);
+    assert.equal(previewTool?.annotations?.readOnlyHint, false);
+    assert.deepEqual(commitMetadata?.ui?.visibility, ["app"]);
+
+    const preview = await client.callTool({
+      name: "research_preview_write",
+      arguments: { operation: "create_workspace", payload: { title: "Review before save" } },
+    });
+    assert.equal(preview.isError, undefined);
+    const previewData = preview.structuredContent as { token?: string; summary?: string };
+    assert.equal(typeof previewData.token, "string");
+    assert.equal(previewData.summary, "Create “Review before save”");
+    assert.equal(store.list("test").length, 0);
+  } finally {
+    await client.close();
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    store.db.close();
+  }
+});
+
 test("MCP discovery, UI resource, live research trail and durable readback", {
   skip: !process.env.LINKTRAIL_LIVE_SOURCES,
   timeout: 35_000,

@@ -123,7 +123,7 @@ export function makeServer(store: Store, owner: string) {
     ({ workspaceId }) => result({ reading: store.reading(owner, workspaceId) }));
   tool("research_preview_write", { title: "Preview a research change", description: "Use this when the user wants to create a workspace, import a source, follow a link, or save an item. Preview only. User confirms the change from the reader through the returned preview, or opens LinkTrail to make the change.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    meta: { ui: { resourceUri: APP_URI } } },
+    meta: { ui: { resourceUri: APP_URI }, "openai/outputTemplate": APP_URI } },
     previewInput, z.object({ token: id, summary: z.string(), changes: previewChangesSchema, expiresAt: z.string() }),
     (args) => result(store.preview(owner, args)));
   tool("research_commit_write", { title: "Apply approved research change", description: "Apply a preview after the user confirms in the reader. Rechecks access and version.",
