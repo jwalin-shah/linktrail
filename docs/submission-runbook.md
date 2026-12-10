@@ -73,7 +73,7 @@ The package has slots for real public review metadata through `LINKTRAIL_DEVELOP
 | Exact ZIP structure and archive integrity | PASS with a throwaway archive in the scratch directory. The test endpoint exercised archive layout only. |
 | Plugin Eval on the local manifest | FAIL. 53/100, three errors for absent website, privacy and terms URLs. One warning for the optional skills folder. Public-facing URLs were left unset pending real deployment. |
 | Intended hosted HTTPS connectivity and hosted authorization | NOT TESTED. Requires the actual LinkTrail deployment. |
-| Draft upload | FAIL. Platform blocked upload on developer verification during the account check. |
+| Draft upload | PENDING. An earlier check hit developer verification. The current dialog reaches file selection. Platform acceptance still requires a deployable package and verification of the intended account. |
 | Sites as a host for this server | NOT TESTED. Official Sites hosting requires the Site owner to publish the Site to create its plugin. Compatibility with this SQLite volume and custom MCP extensions has not been validated. [Sites hosting Help Center](https://help.openai.com/en/articles/20001547-hosting-a-plugin-with-chatgpt-sites) |
 
 ## Demo and judging copy
