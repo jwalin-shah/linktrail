@@ -1,0 +1,27 @@
+{
+  "name": "linktrail",
+  "version": "0.1.0",
+  "description": "Read public research sources, follow their evidence, and return to your investigation inside ChatGPT.",
+  "author": {
+    "name": "LinkTrail"
+  },
+  "keywords": ["research", "reading", "learning"],
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "LinkTrail",
+    "shortDescription": "Follow ideas, not tabs.",
+    "longDescription": "Open a research workspace, read a public source, follow its original links, and bring a selected passage into your ChatGPT conversation. Save evidence and questions so you can continue the same investigation later.",
+    "developerName": "LinkTrail",
+    "category": "Productivity",
+    "capabilities": ["Read public sources", "Follow source links", "Resume research workspaces"],
+    "defaultPrompt": [
+      "Open my LinkTrail workspaces.",
+      "Help me investigate the Robocurve robotics evaluation role in LinkTrail.",
+      "Find related evidence in my previous XDOF research."
+    ],
+    "brandColor": "#15513A",
+    "brandColorDark": "#9CE0B6",
+    "composerIcon": "./assets/linktrail-icon.png",
+    "logo": "./assets/linktrail-icon.png"
+  }
+}

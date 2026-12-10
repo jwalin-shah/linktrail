@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "linktrail": {
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "none"
+          }
+        }
+      }
+    }
+  }
+}
