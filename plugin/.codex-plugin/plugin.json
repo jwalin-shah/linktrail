@@ -10,14 +10,14 @@
   "interface": {
     "displayName": "LinkTrail",
     "shortDescription": "Follow ideas, not tabs.",
-    "longDescription": "Open a research workspace, read a public source, follow its original links, and bring a selected passage into your ChatGPT conversation. Save evidence and questions so you can continue the same investigation later.",
+    "longDescription": "Open a research workspace, read a public source, and bring a selected passage into your ChatGPT conversation. Review and save a conversation brief with evidence and a next question, then recover it in a fresh chat.",
     "developerName": "LinkTrail",
     "category": "Productivity",
-    "capabilities": ["Read public sources", "Follow source links", "Resume research workspaces"],
+    "capabilities": ["Read public sources", "Review and save conversation briefs", "Resume research workspaces"],
     "defaultPrompt": [
-      "Open my LinkTrail workspaces.",
-      "Help me investigate the Robocurve robotics evaluation role in LinkTrail.",
-      "Find related evidence in my previous XDOF research."
+      "Find public sources for my research goal and propose one shortlist to review in LinkTrail.",
+      "Teach me from this passage one step at a time. At each pause, offer a brief with sources and my next question.",
+      "Reopen my latest LinkTrail brief and help me continue from the saved next question."
     ],
     "brandColor": "#15513A",
     "brandColorDark": "#9CE0B6",

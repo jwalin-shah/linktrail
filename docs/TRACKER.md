@@ -10,6 +10,8 @@ Longer-term product direction and proposed acceptance tests: [Knowledge architec
 
 [Plugin surfaces](plugin-surfaces.md) records the live 15-tool inventory, tunnel versus hosted submission, and Events/Dot acceptance gates.
 
+[First use and reference patterns](first-use-and-reference-patterns.md) gives the teaching-and-reopen workflow and concrete checks drawn from the public Bits & Bolts and MCP Apps examples.
+
 - [x] Public-source browser rehearsal displayed the original block-stacking images in the pinned eight-page arXiv robotics PDF. Approved a brief anchored to Ember-0 and RoboHarm, reopened it, drafted a follow-up and verified versioned evidence navigation. Native recording remains pending.
 
 Interview Prep combines source discovery, practice and saved prep. ChatGPT can propose up to five sources with a reason for each and use one approval to create or update the workspace. The reader asset tool is app-only and no longer declares its own widget. Native tool refresh and PDF sandbox verification remain separate checks.
