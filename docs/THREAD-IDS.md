@@ -14,6 +14,7 @@ Codex LinkTrail continuation: 01a2614e-c301-7113-8ce0-2d870b93e1b1
 | Product and native interaction planning | Hackathon Judging Criteria | [ChatGPT planning chat](https://chatgpt.com/c/6b1ae13c-ce5c-83e8-9b4a-3476b90ad17b) |
 | Native demo | Pending | Copy the UUID from the actual ChatGPT conversation after the demo run. |
 | Native QA | Open ACT PDF | [Fresh Work chat with verified LinkTrail data readback](https://chatgpt.com/c/6b1b1ab4-4a6c-83e8-a71a-4e897f17ca87) |
+| Native continuity QA | Recover the ACT conversation brief | [Fresh Work chat with exact brief, next question and original page](https://chatgpt.com/c/6b1b1c9e-c8c4-83e8-80f1-1ddc6a238824) |
 | Paper reader verification and native setup | Complete LinkTrail ChatGPT demo | [Codex chat](codex://threads/01a2614e-c301-7113-8ce0-2d870b93e1b1) |
 
 Earlier hackathon discovery chats were checked separately. The entries above cover the confirmed LinkTrail build, planning and continuation chats.
