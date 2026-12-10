@@ -11,7 +11,7 @@ The Cerebral Valley deadline is **4 p.m. Pacific on December 10, 2026**. The liv
 | Project name | LinkTrail |
 | Codex/ChatGPT thread IDs | [Copy-ready verified IDs](THREAD-IDS.md), including both conversations used for the final demo. |
 | Specialty selections | Best Plugin Extension matches the visible passage action, editable workspace and Studio change. Best Use of MCP Spec is optional if the presenter explains a specific tool call and its safety check. |
-| Upload and recording evidence | Attach the 56.75-second recut. The [Platform dashboard](https://platform.openai.com/plugins/manage/plugins_6b1b3481ef188191847bead64e2a7a64) verifies the owner's ZIP upload as version 1.0.0 · Draft. Directory review and hosted connection remain pending. |
+| Upload and recording evidence | Attach `LinkTrail-Demo-For-Submission.mp4`, the 56.8-second narrated cut. The [Platform dashboard](https://platform.openai.com/plugins/manage/plugins_6b1b3481ef188191847bead64e2a7a64) verifies the owner's ZIP upload as version 1.0.0 · Draft. Directory review and hosted connection remain pending. |
 
 ## Private ChatGPT connection
 
@@ -96,7 +96,7 @@ The package has slots for real public review metadata through `LINKTRAIL_DEVELOP
 | 34–44 s | The brief appears in LinkTrail with its source and next experiment. | I save that as an open question. LinkTrail keeps it with the supporting evidence and the exact page of the paper. |
 | 44–57 s | A separate chat recovers the question and follows its citation to Figure 4. | In a fresh chat, I recover the question and jump back to Figure Four. I can explain what I learned, show the evidence, and keep investigating. |
 
-Record one take while watching the cut. Speak the table’s third column and leave a short pause between rows. Export your recording as M4A or WAV so it can be mixed into the same video.
+The owner’s recorded narration is synchronized in **LinkTrail-Demo-For-Submission.mp4**. The file has the same footage and captions, plus AAC audio. It decodes successfully at 1920×1080 and is 56.8 seconds and 2,829,352 bytes.
 
 | Rubric | Visible proof |
 | --- | --- |
