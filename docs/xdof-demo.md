@@ -12,7 +12,7 @@ Use a fresh ChatGPT conversation with a prepared public-source workspace. Keep t
 | Open question | How would a blinded evaluation measure false completion while controlling for difficulty and extra action budget? |
 | Practice and next experiment | Compare self-report, independent verification, and verification with one bounded retry. Use Studio to illustrate the idea and record a practice response. Treat the trace as synthetic. |
 
-See [the recovered research chats](THREAD-IDS.md#recovered-research-inputs) and [source notes](source-evidence.md) for the study guide, robotics experiments, and the exact evidence to use. A summary may include an original chat URL that the user supplies. That URL is a reference to reopen under the original access permissions.
+See the [source notes](source-evidence.md) for public research provenance and evidence anchors. If a user supplies a private source or conversation reference during a test, keep it in the original access-controlled system and do not commit its URL or contents here.
 
 ## Native acceptance and recording
 

@@ -2,10 +2,9 @@
 
 LinkTrail is a research reader built for ChatGPT. Import a public source, follow its original links, bring a selected passage into the conversation, and save questions and findings against the source version. The demo starts from a Robocurve robotics-evaluation job post and brings in prior XDOF research.
 
-- [Project tracker and TODO list](docs/TRACKER.md)
-- [Handoff prompt for the next Codex chat](docs/HANDOFF.md)
-- [Submission thread IDs](docs/THREAD-IDS.md)
-- [Submission copy](docs/submission-copy.md) and [upload and demo runbook](docs/submission-runbook.md)
+- [Project status and release work](docs/TRACKER.md)
+- [Contributor handoff](docs/HANDOFF.md)
+- [Product description](docs/submission-copy.md) and [packaging guide](docs/submission-runbook.md)
 - [Verified source notes](docs/source-evidence.md)
 - [Architecture diagrams](docs/architecture-diagrams.md) and [knowledge architecture](docs/knowledge-architecture.md)
 - [Studio prototype](docs/studio-preview.html) (download or open the checked-out HTML in a browser)
