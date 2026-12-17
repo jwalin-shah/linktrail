@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { payloads, ResearchError, type importResultSchema, type Operation, type PreviewInput, type Reading, type ReadingInput, sourceShortlist, workspaceSchema } from "./contracts.js";
+import { payloads, ResearchError, type importResultSchema, type InterviewBrief, type Operation, type PreviewInput, type Reading, type ReadingInput, sourceShortlist, workspaceSchema } from "./contracts.js";
 import { retrieveSource, RetrievalError, type RetrievedSource } from "./retrieval.js";
 
 type Workspace = z.infer<typeof workspaceSchema>;
@@ -27,6 +27,53 @@ function uniqueSources(sources: Shortlist) {
 }
 export function summarize({ id, workspaceId, title, canonicalUrl, type, status, version }: Source) {
   return { id, workspaceId, title, canonicalUrl, type, status, version };
+}
+
+const interviewRubric: InterviewBrief["interview_rubric"] = [
+  { dimension: "problem_framing", question: "What user or operational problem matters, and what measurable outcome defines success?",
+    strong_answer_signals: ["Identifies the user, constraints, and baseline before proposing a solution.", "Separates known requirements from assumptions and open questions."],
+    evidence_required: "Cite the source revision and passage behind each material requirement." },
+  { dimension: "architecture_dataflow", question: "How do inputs, state, trust boundaries, outputs, and persistence move through your design?",
+    strong_answer_signals: ["Traces an end-to-end dataflow with explicit ownership and trust boundaries.", "Explains where validation, authorization, and durable state belong."],
+    evidence_required: "Connect each architectural claim to a source passage or label it as a design assumption." },
+  { dimension: "decisions_tradeoffs", question: "Which alternatives did you reject, and which constraints made your choice preferable?",
+    strong_answer_signals: ["Compares viable alternatives using explicit cost, reliability, security, and operability criteria.", "Names the conditions that would change the decision."],
+    evidence_required: "Distinguish source-backed constraints from personal engineering judgment." },
+  { dimension: "failure_reasoning", question: "How would you detect, isolate, contain, and explain a realistic failure?",
+    strong_answer_signals: ["Proposes observable failure signals and a bounded diagnostic sequence.", "Considers stale state, retries, partial completion, and misleading success signals."],
+    evidence_required: "Use the postmortem fields and cite evidence for the failure model without inventing incidents." },
+  { dimension: "evidence_ownership", question: "What did you personally verify, own, and change, and how can another person audit it?",
+    strong_answer_signals: ["Separates individual actions from team contributions and source claims.", "Uses immutable revision and passage provenance and identifies unverified claims."],
+    evidence_required: "Every quotation must retain its source_id, revision, section_id, and passage SHA-256." },
+  { dimension: "remediation", question: "What fix, regression check, and follow-up would prevent the same failure from recurring?",
+    strong_answer_signals: ["Defines containment, corrective action, verification, and prevention separately.", "Assigns an observable completion check and preserves remaining uncertainty."],
+    evidence_required: "Tie remediation to the diagnosed cause and cite the drill artifacts and source refs used." },
+];
+
+const failurePostmortemFields: InterviewBrief["failure_postmortem"]["fields"] = [
+  { name: "incident_summary", type: "string", required: true, prompt: "Describe the observed failure without presenting a hypothetical as a real incident." },
+  { name: "impact", type: "string", required: true, prompt: "State affected users, workflows, duration, and how impact was measured." },
+  { name: "timeline", type: "string[]", required: true, prompt: "List detection, diagnosis, containment, recovery, and verification events in order." },
+  { name: "detection_signal", type: "string", required: true, prompt: "Identify the observation that distinguished failure from apparent success." },
+  { name: "root_cause", type: "string", required: true, prompt: "Explain the causal mechanism and the evidence that supports it." },
+  { name: "contributing_factors", type: "string[]", required: false, prompt: "Record conditions that enabled or amplified the failure." },
+  { name: "containment", type: "string", required: true, prompt: "Describe how further damage was bounded before the permanent fix." },
+  { name: "corrective_action", type: "string", required: true, prompt: "Describe the change that removed or controlled the root cause." },
+  { name: "regression_verification", type: "string[]", required: true, prompt: "List reproducible checks that prove recovery and guard against recurrence." },
+  { name: "preventive_actions", type: "string[]", required: true, prompt: "List follow-up controls, owners, and observable completion criteria." },
+  { name: "evidence_refs", type: "source_ref[]", required: true, prompt: "Attach immutable source revisions and passage hashes supporting the analysis." },
+  { name: "rubric_gaps", type: "rubric_dimension[]", required: false, prompt: "Name interview dimensions that still need practice or evidence." },
+  { name: "open_questions", type: "string[]", required: false, prompt: "Preserve uncertainties and identify what observation would resolve them." },
+];
+
+function sha256(value: string) {
+  return createHash("sha256").update(value).digest("hex");
+}
+function interviewPassage(value: string) {
+  const passage = normalize(value);
+  if (passage.length <= 1600) return passage;
+  const boundary = passage.lastIndexOf(" ", 1600);
+  return passage.slice(0, boundary >= 1200 ? boundary : 1600);
 }
 
 export class Store {
@@ -193,6 +240,67 @@ export class Store {
       workspaceId: string; sourceId: string; version: string; sectionId: string; heading: string;
       excerpt: string; workspaceTitle: string; url: string;
     }[];
+  }
+  prepareInterviewBrief(owner: string, workspaceId: string, requestedSourceIds?: string[]): InterviewBrief {
+    const workspace = this.workspace(owner, workspaceId);
+    const current = this.db.prepare("SELECT id,version FROM source WHERE workspaceId=? ORDER BY rowid LIMIT 5")
+      .all(workspaceId) as { id: string; version: string }[];
+    const requested = requestedSourceIds ? [...new Set(requestedSourceIds)] : current.map(({ id }) => id);
+    const sourceRefs: InterviewBrief["source_refs"] = requested.map((sourceId) => {
+      const source = this.source(owner, workspaceId, sourceId);
+      const revision = this.db.prepare("SELECT data FROM revision WHERE sourceId=? AND version=?").get(source.id, source.version);
+      if (!revision) throw new ResearchError("NOT_FOUND", "This source revision is unavailable.");
+      return {
+        source_id: source.id, workspace_id: workspaceId, title: source.title, status: source.status,
+        original_url: source.originalUrl, canonical_url: source.canonicalUrl, retrieved_at: source.retrievedAt,
+        revision: source.version, sha256: sha256(String(revision.data)),
+        passages: source.sections.filter(({ text }) => normalize(text)).slice(0, 3).map((section) => {
+          const passage = interviewPassage(section.text);
+          return {
+            section_id: section.id, heading: section.heading, anchor: section.anchor,
+            ...(section.page ? { page: section.page.number } : {}), passage, sha256: sha256(passage),
+          };
+        }),
+      };
+    });
+    const sourceRefIds = sourceRefs.map(({ source_id, revision }) => `${source_id}@${revision}`);
+    const drills: InterviewBrief["learning_os_drill_handoff"]["drills"] = [
+      { drill_id: "evidence-dataflow", title: "Build an immutable evidence validator",
+        task: "Implement a small WASI-compatible validator that rejects a passage when its revision or SHA-256 differs from its source ref. Include tests for stale revisions and tampered passages, then explain the dataflow and rejected alternatives.",
+        rubric_dimensions: ["problem_framing", "architecture_dataflow", "decisions_tradeoffs", "evidence_ownership"],
+        source_ref_ids: sourceRefIds, expected_artifacts: ["implementation", "unit_tests", "decision_note"] },
+      { drill_id: "failure-remediation", title: "Exercise failure containment and an auditable fix",
+        task: "Implement an idempotent remediation runner with an injected failure, bounded retry, and regression checks. Complete the supplied failure_postmortem without inventing observed impact or evidence.",
+        rubric_dimensions: ["failure_reasoning", "evidence_ownership", "remediation"],
+        source_ref_ids: sourceRefIds, expected_artifacts: ["implementation", "failure_tests", "failure_postmortem"] },
+    ];
+    const sessionDigest = sha256(JSON.stringify({
+      schema: "linktrail.interview_session.v1", workspaceId, workspaceVersion: workspace.version,
+      objective: workspace.objective,
+      sources: sourceRefs.map(({ source_id, revision, sha256: revisionHash, passages }) => ({
+        source_id, revision, revisionHash, passages: passages.map(({ section_id, sha256: passageHash }) => ({ section_id, passageHash })),
+      })),
+    }));
+    return {
+      schema_version: "linktrail.interview_session.v1", session_id: `interview-${sessionDigest}`,
+      workspace_id: workspaceId, workspace_title: workspace.title, objective: workspace.objective,
+      source_refs: sourceRefs, interview_rubric: interviewRubric,
+      failure_postmortem: { template_version: "failure_postmortem.v1", fields: failurePostmortemFields },
+      learning_os_drill_handoff: {
+        contract_version: "learning_os.drill_handoff.v1", target: "Learning OS", runtime: "WASI", bridge: "ChatGPT",
+        transfer: "structured_content", persistence: "explicit_external_handoff",
+        required_provenance: ["source_refs[].revision", "source_refs[].sha256", "source_refs[].passages[].section_id", "source_refs[].passages[].sha256"],
+        source_ref_ids: sourceRefIds, drills,
+        lifeops_checkpoints: [
+          { checkpoint_id: "interview-evidence-review", after_drill_id: "evidence-dataflow",
+            action: "Attach the implementation, tests, decision note, and cited source refs to the interview preparation plan.",
+            evidence: "source_ref_id + passage_sha256 + drill_artifacts" },
+          { checkpoint_id: "interview-remediation-review", after_drill_id: "failure-remediation",
+            action: "Review the failure postmortem and schedule practice for any remaining rubric gaps.",
+            evidence: "completed_postmortem + rubric_gaps + regression_results" },
+        ],
+      },
+    };
   }
   private atomic<T>(run: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");
