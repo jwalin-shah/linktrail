@@ -110,6 +110,51 @@ export const searchMatchSchema = z.object({
   workspaceId: id, sourceId: id, version: id, sectionId: id, heading: z.string(),
   excerpt: z.string(), workspaceTitle: z.string(), url: z.string(),
 });
+export const interviewDimensionSchema = z.enum([
+  "problem_framing", "architecture_dataflow", "decisions_tradeoffs",
+  "failure_reasoning", "evidence_ownership", "remediation",
+]);
+const interviewSourceRefSchema = z.object({
+  source_id: id, workspace_id: id, title: z.string(), status: z.string(),
+  original_url: z.string(), canonical_url: z.string(), retrieved_at: z.string(),
+  revision: id, sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  passages: z.array(z.object({
+    section_id: id, heading: z.string(), anchor: z.string(), page: z.number().int().optional(),
+    passage: z.string(), sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  })),
+});
+const sourceRefIds = z.array(z.string());
+export const interviewBriefSchema = z.object({
+  schema_version: z.literal("linktrail.interview_session.v1"),
+  session_id: z.string(), workspace_id: id, workspace_title: z.string(), objective: z.string(),
+  source_refs: z.array(interviewSourceRefSchema),
+  interview_rubric: z.array(z.object({
+    dimension: interviewDimensionSchema, question: z.string(),
+    strong_answer_signals: z.array(z.string()), evidence_required: z.string(),
+  })).length(6),
+  failure_postmortem: z.object({
+    template_version: z.literal("failure_postmortem.v1"),
+    fields: z.array(z.object({
+      name: z.string(), type: z.enum(["string", "string[]", "source_ref[]", "rubric_dimension[]"]),
+      required: z.boolean(), prompt: z.string(),
+    })),
+  }),
+  learning_os_drill_handoff: z.object({
+    contract_version: z.literal("learning_os.drill_handoff.v1"),
+    target: z.literal("Learning OS"), runtime: z.literal("WASI"), bridge: z.literal("ChatGPT"),
+    transfer: z.literal("structured_content"), persistence: z.literal("explicit_external_handoff"),
+    required_provenance: z.array(z.string()), source_ref_ids: sourceRefIds,
+    drills: z.array(z.object({
+      drill_id: z.string(), title: z.string(), task: z.string(),
+      rubric_dimensions: z.array(interviewDimensionSchema), source_ref_ids: sourceRefIds,
+      expected_artifacts: z.array(z.string()),
+    })),
+    lifeops_checkpoints: z.array(z.object({
+      checkpoint_id: z.string(), after_drill_id: z.string(), action: z.string(), evidence: z.string(),
+    })),
+  }),
+});
+export type InterviewBrief = z.infer<typeof interviewBriefSchema>;
 export class ResearchError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
