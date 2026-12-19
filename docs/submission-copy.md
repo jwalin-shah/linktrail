@@ -18,4 +18,4 @@ The official MCP Extensions SDK and Bits & Bolts example made it possible to map
 
 ## Verification before pasting
 
-Check the latest verification matrix and the actual demo recording. The feature field above describes the implemented interfaces. It makes no claim that a native ChatGPT test, hosted deployment, draft upload, or recording passed. Use the field names, exact verified IDs, package state, and candidate specialties in the [submission runbook](submission-runbook.md).
+Review the current verification evidence and demo recording before reusing this copy. The feature field describes implemented interfaces; it does not claim that a native ChatGPT test, hosted deployment, platform review, or recording passed. Keep account identifiers and private evidence out of public submission materials.
